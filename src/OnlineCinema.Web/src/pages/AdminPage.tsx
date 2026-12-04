@@ -1,12 +1,24 @@
 import { useState, type ChangeEvent, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { DownloadSimple, MagnifyingGlass, Plus, Trash, UploadSimple, Eye, EyeSlash, PencilSimple } from '@phosphor-icons/react';
+import {
+  ArrowsClockwise,
+  DownloadSimple,
+  Eye,
+  EyeSlash,
+  MagnifyingGlass,
+  PencilSimple,
+  Plus,
+  Trash,
+  UploadSimple,
+} from '@phosphor-icons/react';
+import { toast } from 'sonner';
 import { cinemaApi, extractErrorMessage } from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import { RichEditor } from '../components/RichEditor';
 import type { TitleDetail, TitleSummary } from '../types/cinema';
 
-type AdminTab = 'kino' | 'manual' | 'moderation';
+type AdminTab = 'sync' | 'manual' | 'articles' | 'directories' | 'moderation';
 
 interface AdminCommentRow {
   id: number;
@@ -25,6 +37,23 @@ interface AdminUserRow {
   email: string;
   displayName: string;
   role: string;
+}
+
+interface SyncStatusDto {
+  totalTitles: number;
+  cacheEntries: number;
+  cursor: string | null;
+  lastSyncedAt: string | null;
+  lastBatchCount: number;
+  totalSyncedTitles: number;
+  metrics: {
+    configured: boolean;
+    cacheHitsL1: number;
+    cacheHitsL2: number;
+    upstreamRequests: number;
+    coalescedHits: number;
+    rateLimit429Count: number;
+  };
 }
 
 const EMPTY_FORM = {
@@ -52,17 +81,16 @@ const EMPTY_FORM = {
 export function AdminPage() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
-  const [tab, setTab] = useState<AdminTab>('kino');
-  const [notice, setNotice] = useState<string | null>(null);
+  const [tab, setTab] = useState<AdminTab>('sync');
 
-  // KinoAPI search & batch import
+  // KinoAPI search & batch
   const [kinoQuery, setKinoQuery] = useState('');
   const [kinoResults, setKinoResults] = useState<TitleSummary[]>([]);
   const [kinoSearching, setKinoSearching] = useState(false);
   const [batchSlug, setBatchSlug] = useState('top250-movies');
   const [batchCount, setBatchCount] = useState(5);
 
-  // Manual CRUD state
+  // Manual CRUD
   const [editingId, setEditingId] = useState<number | null>(null);
   const [form, setForm] = useState(EMPTY_FORM);
   const [selectedTitleDetail, setSelectedTitleDetail] = useState<TitleDetail | null>(null);
@@ -72,6 +100,20 @@ export function AdminPage() {
   const [episodeNum, setEpisodeNum] = useState('1');
   const [episodeName, setEpisodeName] = useState('');
 
+  // Articles CRUD
+  const [articleId, setArticleId] = useState<number | null>(null);
+  const [artTitle, setArtTitle] = useState('');
+  const [artSummary, setArtSummary] = useState('');
+  const [artCategory, setArtCategory] = useState('editorial');
+  const [artHtml, setArtHtml] = useState('<p>Текст редакционного материала…</p>');
+  const [artPublished, setArtPublished] = useState(true);
+  const [artLinkedIds, setArtLinkedIds] = useState<number[]>([]);
+
+  // Directories
+  const [newGenre, setNewGenre] = useState('');
+  const [newPersonName, setNewPersonName] = useState('');
+  const [newPersonEn, setNewPersonEn] = useState('');
+
   const isStaff = user?.role === 'Admin' || user?.role === 'Moderator';
 
   const dashQuery = useQuery({
@@ -80,10 +122,34 @@ export function AdminPage() {
     enabled: isStaff,
   });
 
+  const syncQuery = useQuery<SyncStatusDto>({
+    queryKey: ['admin-sync-status'],
+    queryFn: () => cinemaApi.adminSyncStatus(),
+    enabled: isStaff && tab === 'sync',
+  });
+
   const localTitlesQuery = useQuery({
     queryKey: ['admin-local-titles'],
-    queryFn: () => cinemaApi.getCatalogTitles({ sort: 'newest', page: 1, pageSize: 50 }),
+    queryFn: () => cinemaApi.getCatalogTitles({ sort: 'newest', page: 1, pageSize: 80 }),
     enabled: isStaff,
+  });
+
+  const articlesQuery = useQuery({
+    queryKey: ['admin-articles'],
+    queryFn: () => cinemaApi.getArticles({ page: 1, pageSize: 50 }),
+    enabled: isStaff && tab === 'articles',
+  });
+
+  const genresQuery = useQuery({
+    queryKey: ['admin-genres'],
+    queryFn: () => cinemaApi.adminGenres(),
+    enabled: isStaff && tab === 'directories',
+  });
+
+  const peopleQuery = useQuery({
+    queryKey: ['admin-people'],
+    queryFn: () => cinemaApi.adminPeople(),
+    enabled: isStaff && tab === 'directories',
   });
 
   const commentsQuery = useQuery<AdminCommentRow[]>({
@@ -98,6 +164,27 @@ export function AdminPage() {
     enabled: user?.role === 'Admin' && tab === 'moderation',
   });
 
+  const cursorSyncMutation = useMutation({
+    mutationFn: () => cinemaApi.adminSyncChanges(),
+    onSuccess: (res) => {
+      toast.success(`Синхронизация по курсору завершена: обновлено ${res.updatedCount} карточек`);
+      void queryClient.invalidateQueries({ queryKey: ['admin-sync-status'] });
+      void queryClient.invalidateQueries({ queryKey: ['admin-dashboard'] });
+    },
+    onError: (e) => toast.error(extractErrorMessage(e)),
+  });
+
+  const bulkSyncMutation = useMutation({
+    mutationFn: (kind: 'movie' | 'series') => cinemaApi.adminSyncBulk({ kind, pages: 3 }),
+    onSuccess: (res) => {
+      toast.success(`Добавлено/обновлено карточек: ${res.added}`);
+      void queryClient.invalidateQueries({ queryKey: ['admin-sync-status'] });
+      void queryClient.invalidateQueries({ queryKey: ['admin-dashboard'] });
+      void queryClient.invalidateQueries({ queryKey: ['admin-local-titles'] });
+    },
+    onError: (e) => toast.error(extractErrorMessage(e)),
+  });
+
   const batchImportMutation = useMutation({
     mutationFn: () =>
       cinemaApi.adminImportCollection({
@@ -106,11 +193,11 @@ export function AdminPage() {
         importEpisodes: true,
       }),
     onSuccess: (res) => {
-      setNotice(`Импортировано карточек из ${batchSlug}: ${res.importedCount} из ${res.requested}.`);
+      toast.success(`Импортировано из ${batchSlug}: ${res.importedCount} из ${res.requested}`);
       void queryClient.invalidateQueries({ queryKey: ['admin-dashboard'] });
       void queryClient.invalidateQueries({ queryKey: ['admin-local-titles'] });
     },
-    onError: (e) => setNotice(extractErrorMessage(e)),
+    onError: (e) => toast.error(extractErrorMessage(e)),
   });
 
   const saveManualMutation = useMutation({
@@ -136,29 +223,47 @@ export function AdminPage() {
         isPublished: form.isPublished,
         isFeatured: form.isFeatured,
       };
-      return editingId
-        ? cinemaApi.adminUpdateTitle(editingId, payload)
-        : cinemaApi.adminCreateTitle(payload);
+      return editingId ? cinemaApi.adminUpdateTitle(editingId, payload) : cinemaApi.adminCreateTitle(payload);
     },
     onSuccess: (saved) => {
-      setNotice(editingId ? `Карточка «${saved.titleRu}» обновлена.` : `Создана новая карточка «${saved.titleRu}».`);
+      toast.success(editingId ? `Карточка «${saved.titleRu}» обновлена` : `Создана карточка «${saved.titleRu}»`);
       setEditingId(saved.id);
       setSelectedTitleDetail(saved);
       void queryClient.invalidateQueries({ queryKey: ['admin-dashboard'] });
       void queryClient.invalidateQueries({ queryKey: ['admin-local-titles'] });
     },
-    onError: (e) => setNotice(extractErrorMessage(e)),
+    onError: (e) => toast.error(extractErrorMessage(e)),
+  });
+
+  const saveArticleMutation = useMutation({
+    mutationFn: async () => {
+      const payload = {
+        title: artTitle,
+        summary: artSummary,
+        contentHtml: artHtml,
+        category: artCategory,
+        coverUrl: null,
+        isPublished: artPublished,
+        linkedTitleIds: artLinkedIds,
+      };
+      return articleId ? cinemaApi.adminUpdateArticle(articleId, payload) : cinemaApi.adminCreateArticle(payload);
+    },
+    onSuccess: (saved) => {
+      toast.success(articleId ? 'Статья обновлена' : 'Статья опубликована');
+      setArticleId(saved.id);
+      void queryClient.invalidateQueries({ queryKey: ['admin-articles'] });
+      void queryClient.invalidateQueries({ queryKey: ['admin-dashboard'] });
+    },
+    onError: (e) => toast.error(extractErrorMessage(e)),
   });
 
   if (!isStaff) {
     return (
       <div className="mx-auto max-w-xl px-4 py-16 text-center space-y-3">
         <h1 className="font-editorial text-2xl font-semibold">Доступ ограничен</h1>
-        <p className="text-sm text-[var(--ink-secondary)]">
-          Панель управления доступна администраторам и модераторам.
-        </p>
+        <p className="text-sm text-[var(--ink-secondary)]">Панель управления доступна администраторам и модераторам.</p>
         <Link to="/login" className="text-sm font-medium text-[var(--accent)] hover:underline">
-          Войти как администратор
+          Войти
         </Link>
       </div>
     );
@@ -172,7 +277,7 @@ export function AdminPage() {
       const res = await cinemaApi.liveSearch(kinoQuery.trim());
       setKinoResults(res.kinoApi);
     } catch (err) {
-      setNotice(extractErrorMessage(err));
+      toast.error(extractErrorMessage(err));
     } finally {
       setKinoSearching(false);
     }
@@ -190,11 +295,11 @@ export function AdminPage() {
         importEpisodes: true,
         forceRefresh: true,
       });
-      setNotice(`Тайтл «${saved.titleRu}» импортирован (ID #${saved.id}).`);
+      toast.success(`Импортирован тайтл «${saved.titleRu}»`);
       void queryClient.invalidateQueries({ queryKey: ['admin-dashboard'] });
       void queryClient.invalidateQueries({ queryKey: ['admin-local-titles'] });
     } catch (err) {
-      setNotice(extractErrorMessage(err));
+      toast.error(extractErrorMessage(err));
     }
   }
 
@@ -231,87 +336,76 @@ export function AdminPage() {
     const file = e.target.files?.[0];
     if (!file || !editingId) return;
     try {
-      const res = await cinemaApi.adminUploadPoster(editingId, file);
-      setNotice(`Постер загружен: ${res.posterUrl}`);
-      const refreshed = await cinemaApi.getTitle(editingId);
-      setSelectedTitleDetail(refreshed);
+      await cinemaApi.adminUploadPoster(editingId, file);
+      toast.success('Постер загружен');
+      setSelectedTitleDetail(await cinemaApi.getTitle(editingId));
       void queryClient.invalidateQueries({ queryKey: ['admin-local-titles'] });
     } catch (err) {
-      setNotice(extractErrorMessage(err));
+      toast.error(extractErrorMessage(err));
     }
   }
 
   async function handleVideoUpload(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file || !editingId) return;
-    setNotice('Загрузка видео и постановка в очередь HLS-транскодирования…');
+    toast.info('Загрузка видео и постановка в очередь HLS…');
     try {
       const res = await cinemaApi.adminUploadTitleVideo(editingId, file);
-      setNotice(`Видео загружено. Статус транскодирования: ${res.status}`);
-      const refreshed = await cinemaApi.getTitle(editingId);
-      setSelectedTitleDetail(refreshed);
+      toast.success(`Видео загружено (${res.status})`);
+      setSelectedTitleDetail(await cinemaApi.getTitle(editingId));
     } catch (err) {
-      setNotice(extractErrorMessage(err));
+      toast.error(extractErrorMessage(err));
     }
   }
 
   return (
     <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 pt-8 pb-16 space-y-8">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
         <div>
-          <h1 className="font-editorial text-3xl sm:text-4xl font-semibold">Управление каталогом</h1>
+          <h1 className="font-editorial text-3xl sm:text-4xl font-semibold">Управление платформой</h1>
           <p className="mt-1.5 text-sm text-[var(--ink-secondary)]">
-            Импорт из Kino API, ручное создание карточек, загрузка MP4/HLS и модерация.
+            Синхронизация Kino API, ручной каталог, журнал, справочники и модерация.
           </p>
         </div>
 
-        <div className="inline-flex rounded-xl bg-[var(--bg-subtle)] p-1 border border-[var(--border-subtle)] self-start">
-          <button
-            type="button"
-            onClick={() => setTab('kino')}
-            className={`rounded-lg px-3.5 py-1.5 text-xs font-medium cursor-pointer ${
-              tab === 'kino' ? 'bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-xs' : 'text-[var(--ink-secondary)]'
-            }`}
-          >
-            Импорт из Kino API
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab('manual')}
-            className={`rounded-lg px-3.5 py-1.5 text-xs font-medium cursor-pointer ${
-              tab === 'manual' ? 'bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-xs' : 'text-[var(--ink-secondary)]'
-            }`}
-          >
-            Ручное добавление и редакция
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab('moderation')}
-            className={`rounded-lg px-3.5 py-1.5 text-xs font-medium cursor-pointer ${
-              tab === 'moderation' ? 'bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-xs' : 'text-[var(--ink-secondary)]'
-            }`}
-          >
-            Модерация и роли
-          </button>
+        <div className="flex flex-wrap rounded-xl bg-[var(--bg-subtle)] p-1 border border-[var(--border-subtle)] self-start">
+          {[
+            { id: 'sync', label: 'Синхронизация Kino API' },
+            { id: 'manual', label: 'Каталог и медиа' },
+            { id: 'articles', label: 'Журнал' },
+            { id: 'directories', label: 'Справочники' },
+            { id: 'moderation', label: 'Модерация' },
+          ].map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setTab(t.id as AdminTab)}
+              className={`rounded-lg px-3 py-1.5 text-xs font-medium cursor-pointer ${
+                tab === t.id ? 'bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-xs' : 'text-[var(--ink-secondary)]'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
         </div>
       </div>
 
       {dashQuery.data && (
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 tabular-nums">
           <div className="surface-card p-4">
-            <div className="text-[11px] uppercase text-[var(--ink-muted)]">Всего тайтлов</div>
+            <div className="text-[11px] uppercase text-[var(--ink-muted)]">Всего тайтлов в БД</div>
             <div className="text-2xl font-semibold mt-1">{dashQuery.data.totalTitles}</div>
           </div>
           <div className="surface-card p-4">
-            <div className="text-[11px] uppercase text-[var(--ink-muted)]">Из Kino API / Ручных</div>
+            <div className="text-[11px] uppercase text-[var(--ink-muted)]">Kino API / Ручных</div>
             <div className="text-2xl font-semibold mt-1">
               {dashQuery.data.kinoTitles} / {dashQuery.data.manualTitles}
             </div>
           </div>
           <div className="surface-card p-4">
-            <div className="text-[11px] uppercase text-[var(--ink-muted)]">Комментарии / скрытые</div>
+            <div className="text-[11px] uppercase text-[var(--ink-muted)]">Статьи / Комментарии</div>
             <div className="text-2xl font-semibold mt-1">
-              {dashQuery.data.commentsCount} / {dashQuery.data.hiddenComments}
+              {dashQuery.data.articlesCount} / {dashQuery.data.commentsCount}
             </div>
           </div>
           <div className="surface-card p-4">
@@ -321,19 +415,56 @@ export function AdminPage() {
         </div>
       )}
 
-      {notice && (
-        <div className="surface-card p-3.5 border-[var(--accent)]/40 bg-[var(--accent-soft)] text-xs font-medium text-[var(--accent-hover)] flex items-center justify-between gap-4">
-          <span>{notice}</span>
-          <button type="button" onClick={() => setNotice(null)} className="underline cursor-pointer">
-            Скрыть
-          </button>
-        </div>
-      )}
-
-      {tab === 'kino' && (
+      {/* TAB 1: SYNC & IMPORT */}
+      {tab === 'sync' && (
         <div className="space-y-6">
+          {syncQuery.data && (
+            <div className="surface-card p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="font-editorial text-xl font-semibold">Телеметрия Anti-DDoS и Cursor Sync</h2>
+                  <p className="text-xs text-[var(--ink-muted)] mt-0.5 tabular-nums">
+                    L1 кеш: {syncQuery.data.metrics.cacheHitsL1} · L2 PostgreSQL кеш: {syncQuery.data.metrics.cacheHitsL2} ({syncQuery.data.cacheEntries} записей) · Coalesced: {syncQuery.data.metrics.coalescedHits} · Upstream: {syncQuery.data.metrics.upstreamRequests} · 429: {syncQuery.data.metrics.rateLimit429Count}
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={cursorSyncMutation.isPending}
+                    onClick={() => cursorSyncMutation.mutate()}
+                    className="btn-press inline-flex items-center gap-1.5 rounded-xl bg-[var(--ink-primary)] px-3.5 py-2 text-xs font-medium text-white cursor-pointer"
+                  >
+                    <ArrowsClockwise size={15} />
+                    {cursorSyncMutation.isPending ? 'Синхронизация…' : 'Синхронизировать изменения'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={bulkSyncMutation.isPending}
+                    onClick={() => bulkSyncMutation.mutate('movie')}
+                    className="btn-press rounded-xl border border-[var(--border-strong)] px-3.5 py-2 text-xs font-medium hover:bg-[var(--bg-subtle)] cursor-pointer"
+                  >
+                    +150 фильмов (3 запроса)
+                  </button>
+                  <button
+                    type="button"
+                    disabled={bulkSyncMutation.isPending}
+                    onClick={() => bulkSyncMutation.mutate('series')}
+                    className="btn-press rounded-xl border border-[var(--border-strong)] px-3.5 py-2 text-xs font-medium hover:bg-[var(--bg-subtle)] cursor-pointer"
+                  >
+                    +150 сериалов (3 запроса)
+                  </button>
+                </div>
+              </div>
+              {syncQuery.data.lastSyncedAt && (
+                <div className="text-xs text-[var(--ink-secondary)] tabular-nums">
+                  Последняя синхронизация: {new Date(syncQuery.data.lastSyncedAt).toLocaleString('ru-RU')} · Обновлено: {syncQuery.data.lastBatchCount}
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="surface-card p-5 space-y-4">
-            <h2 className="font-editorial text-xl font-semibold">Пакетное пополнение из подборок Kino API</h2>
+            <h2 className="font-editorial text-xl font-semibold">Импорт из подборок Kino API</h2>
             <div className="flex flex-wrap items-center gap-3">
               <select
                 value={batchSlug}
@@ -418,9 +549,9 @@ export function AdminPage() {
         </div>
       )}
 
+      {/* TAB 2: MANUAL CATALOG */}
       {tab === 'manual' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          {/* Form */}
           <div className="lg:col-span-7 surface-card p-6 space-y-5">
             <div className="flex items-center justify-between">
               <h2 className="font-editorial text-xl font-semibold">
@@ -503,7 +634,7 @@ export function AdminPage() {
               </div>
 
               <label className="block space-y-1">
-                <span className="font-medium text-[var(--ink-secondary)]">Краткий лид (для карточек и spotlight)</span>
+                <span className="font-medium text-[var(--ink-secondary)]">Краткий лид</span>
                 <input
                   type="text"
                   value={form.shortDescription}
@@ -550,7 +681,6 @@ export function AdminPage() {
                     type="text"
                     value={form.trailerYoutubeId}
                     onChange={(e) => setForm({ ...form, trailerYoutubeId: e.target.value })}
-                    placeholder="dQw4w9WgXcQ"
                     className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
                   />
                 </label>
@@ -577,19 +707,11 @@ export function AdminPage() {
 
               <div className="flex flex-wrap items-center gap-5 pt-1">
                 <label className="inline-flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={form.isPublished}
-                    onChange={(e) => setForm({ ...form, isPublished: e.target.checked })}
-                  />
+                  <input type="checkbox" checked={form.isPublished} onChange={(e) => setForm({ ...form, isPublished: e.target.checked })} />
                   Опубликован в каталоге
                 </label>
                 <label className="inline-flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={form.isFeatured}
-                    onChange={(e) => setForm({ ...form, isFeatured: e.target.checked })}
-                  />
+                  <input type="checkbox" checked={form.isFeatured} onChange={(e) => setForm({ ...form, isFeatured: e.target.checked })} />
                   Выбор редакции (Spotlight)
                 </label>
               </div>
@@ -630,25 +752,21 @@ export function AdminPage() {
                         value={seasonNumber}
                         onChange={(e) => setSeasonNumber(e.target.value)}
                         className="w-20 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1.5"
-                        placeholder="№"
                       />
                       <input
                         type="text"
                         value={seasonName}
                         onChange={(e) => setSeasonName(e.target.value)}
                         className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1.5"
-                        placeholder="Название сезона"
                       />
                       <button
                         type="button"
                         onClick={async () => {
-                          await cinemaApi.adminAddSeason(editingId, {
-                            seasonNumber: Number(seasonNumber),
-                            name: seasonName,
-                          });
+                          await cinemaApi.adminAddSeason(editingId, { seasonNumber: Number(seasonNumber), name: seasonName });
                           const refreshed = await cinemaApi.getTitle(editingId);
                           setSelectedTitleDetail(refreshed);
                           if (refreshed.seasons[0]) setEpisodeSeasonId(refreshed.seasons[0].id);
+                          toast.success('Сезон добавлен');
                         }}
                         className="rounded-lg bg-[var(--ink-primary)] px-3 py-1.5 text-white cursor-pointer"
                       >
@@ -694,6 +812,7 @@ export function AdminPage() {
                             });
                             setEpisodeName('');
                             setSelectedTitleDetail(await cinemaApi.getTitle(editingId));
+                            toast.success('Эпизод добавлен');
                           }}
                           className="rounded-lg bg-[var(--ink-primary)] px-3 py-1.5 text-white cursor-pointer"
                         >
@@ -707,9 +826,8 @@ export function AdminPage() {
             )}
           </div>
 
-          {/* Existing titles list */}
           <div className="lg:col-span-5 surface-card p-5 space-y-4">
-            <h2 className="font-editorial text-xl font-semibold">Карточки в каталоге</h2>
+            <h2 className="font-editorial text-xl font-semibold">Последние карточки в БД</h2>
             <div className="divide-y divide-[var(--border-subtle)] max-h-[680px] overflow-y-auto">
               {(localTitlesQuery.data?.items ?? []).map((t) => (
                 <div key={t.localId} className="flex items-center justify-between gap-3 py-2.5 text-xs">
@@ -736,6 +854,7 @@ export function AdminPage() {
                         onClick={async () => {
                           if (!t.localId) return;
                           await cinemaApi.adminDeleteTitle(t.localId);
+                          toast('Тайтл удалён');
                           void queryClient.invalidateQueries({ queryKey: ['admin-local-titles'] });
                           void queryClient.invalidateQueries({ queryKey: ['admin-dashboard'] });
                         }}
@@ -753,6 +872,296 @@ export function AdminPage() {
         </div>
       )}
 
+      {/* TAB 3: ARTICLES (TIPTAP) */}
+      {tab === 'articles' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <div className="lg:col-span-7 surface-card p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="font-editorial text-xl font-semibold">
+                {articleId ? `Редактор статьи #${articleId}` : 'Новая статья журнала'}
+              </h2>
+              {articleId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setArticleId(null);
+                    setArtTitle('');
+                    setArtSummary('');
+                    setArtHtml('<p></p>');
+                    setArtLinkedIds([]);
+                  }}
+                  className="text-xs font-medium text-[var(--accent)] hover:underline cursor-pointer"
+                >
+                  Создать новую
+                </button>
+              )}
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                saveArticleMutation.mutate();
+              }}
+              className="space-y-4 text-xs"
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <label className="sm:col-span-2 space-y-1">
+                  <span className="font-medium text-[var(--ink-secondary)]">Заголовок *</span>
+                  <input
+                    type="text"
+                    required
+                    value={artTitle}
+                    onChange={(e) => setArtTitle(e.target.value)}
+                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="font-medium text-[var(--ink-secondary)]">Рубрика</span>
+                  <select
+                    value={artCategory}
+                    onChange={(e) => setArtCategory(e.target.value)}
+                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
+                  >
+                    <option value="editorial">Редакция</option>
+                    <option value="news">Новости</option>
+                    <option value="review">Рецензии</option>
+                    <option value="selection">Гиды и подборки</option>
+                  </select>
+                </label>
+              </div>
+
+              <label className="block space-y-1">
+                <span className="font-medium text-[var(--ink-secondary)]">Лид / краткое описание</span>
+                <input
+                  type="text"
+                  value={artSummary}
+                  onChange={(e) => setArtSummary(e.target.value)}
+                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
+                />
+              </label>
+
+              <div className="space-y-1">
+                <span className="font-medium text-[var(--ink-secondary)] block">Текст материала</span>
+                <RichEditor value={artHtml} onChange={setArtHtml} />
+              </div>
+
+              <div className="space-y-1">
+                <span className="font-medium text-[var(--ink-secondary)] block">Привязанные фильмы/сериалы</span>
+                <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto p-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
+                  {(localTitlesQuery.data?.items ?? []).slice(0, 24).map((t) => {
+                    if (!t.localId) return null;
+                    const active = artLinkedIds.includes(t.localId);
+                    return (
+                      <button
+                        key={t.localId}
+                        type="button"
+                        onClick={() =>
+                          setArtLinkedIds((prev) =>
+                            active ? prev.filter((id) => id !== t.localId) : [...prev, t.localId!],
+                          )
+                        }
+                        className={`rounded-md px-2 py-0.5 text-[11px] border cursor-pointer ${
+                          active
+                            ? 'bg-[var(--ink-primary)] text-white border-[var(--ink-primary)]'
+                            : 'bg-[var(--bg-surface)] text-[var(--ink-secondary)] border-[var(--border-subtle)]'
+                        }`}
+                      >
+                        {t.titleRu}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <label className="inline-flex items-center gap-2 cursor-pointer">
+                  <input type="checkbox" checked={artPublished} onChange={(e) => setArtPublished(e.target.checked)} />
+                  Опубликована
+                </label>
+
+                <div className="flex items-center gap-2">
+                  {articleId && (
+                    <label className="btn-press inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-strong)] px-3 py-2 cursor-pointer">
+                      <UploadSimple size={14} /> Обложка
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          if (!file || !articleId) return;
+                          await cinemaApi.adminUploadArticleCover(articleId, file);
+                          toast.success('Обложка загружена');
+                          void queryClient.invalidateQueries({ queryKey: ['admin-articles'] });
+                        }}
+                      />
+                    </label>
+                  )}
+                  <button
+                    type="submit"
+                    disabled={saveArticleMutation.isPending}
+                    className="btn-press rounded-xl bg-[var(--accent)] px-5 py-2 text-sm font-medium text-white cursor-pointer"
+                  >
+                    {articleId ? 'Сохранить статью' : 'Опубликовать'}
+                  </button>
+                </div>
+              </div>
+            </form>
+          </div>
+
+          <div className="lg:col-span-5 surface-card p-5 space-y-4">
+            <h2 className="font-editorial text-xl font-semibold">Опубликованные статьи</h2>
+            <div className="divide-y divide-[var(--border-subtle)]">
+              {(articlesQuery.data?.items ?? []).map((a) => (
+                <div key={a.id} className="py-3 flex items-center justify-between gap-3 text-xs">
+                  <div className="min-w-0">
+                    <Link to={`/news/${a.slug}`} className="font-medium truncate block hover:text-[var(--accent)]">
+                      {a.title}
+                    </Link>
+                    <div className="text-[var(--ink-muted)]">{a.category} · {new Date(a.publishedAt).toLocaleDateString('ru-RU')}</div>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const d = await cinemaApi.getArticle(a.slug);
+                        setArticleId(d.id);
+                        setArtTitle(d.title);
+                        setArtSummary(d.summary);
+                        setArtCategory(d.category);
+                        setArtHtml(d.contentHtml);
+                        setArtPublished(d.isPublished);
+                        setArtLinkedIds(d.linkedTitles.map((x) => x.localId!).filter(Boolean));
+                      }}
+                      className="rounded-lg border border-[var(--border-subtle)] p-1.5 cursor-pointer"
+                    >
+                      <PencilSimple size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await cinemaApi.adminDeleteArticle(a.id);
+                        toast('Статья удалена');
+                        void queryClient.invalidateQueries({ queryKey: ['admin-articles'] });
+                      }}
+                      className="rounded-lg border border-[var(--border-subtle)] p-1.5 text-[var(--accent)] cursor-pointer"
+                    >
+                      <Trash size={14} />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 4: DIRECTORIES */}
+      {tab === 'directories' && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div className="surface-card p-5 space-y-4">
+            <h2 className="font-editorial text-xl font-semibold">Справочник жанров</h2>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!newGenre.trim()) return;
+                try {
+                  await cinemaApi.adminCreateGenre(newGenre);
+                  setNewGenre('');
+                  toast.success('Жанр добавлен');
+                  void queryClient.invalidateQueries({ queryKey: ['admin-genres'] });
+                } catch (err) {
+                  toast.error(extractErrorMessage(err));
+                }
+              }}
+              className="flex gap-2"
+            >
+              <input
+                type="text"
+                value={newGenre}
+                onChange={(e) => setNewGenre(e.target.value)}
+                placeholder="Новый жанр…"
+                className="flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-1.5 text-sm"
+              />
+              <button type="submit" className="btn-press rounded-xl bg-[var(--ink-primary)] px-4 py-1.5 text-xs font-medium text-white cursor-pointer">
+                Добавить
+              </button>
+            </form>
+            <div className="divide-y divide-[var(--border-subtle)] max-h-96 overflow-y-auto">
+              {(genresQuery.data ?? []).map((g) => (
+                <div key={g.id} className="flex items-center justify-between py-2 text-xs">
+                  <span>{g.name} <span className="text-[var(--ink-muted)] tabular-nums">({g.titlesCount})</span></span>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await cinemaApi.adminDeleteGenre(g.id);
+                      void queryClient.invalidateQueries({ queryKey: ['admin-genres'] });
+                    }}
+                    className="text-[var(--ink-muted)] hover:text-[var(--accent)] cursor-pointer"
+                  >
+                    <Trash size={14} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="surface-card p-5 space-y-4">
+            <h2 className="font-editorial text-xl font-semibold">Справочник персон</h2>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!newPersonName.trim()) return;
+                await cinemaApi.adminCreatePerson({ nameRu: newPersonName, nameEn: newPersonEn || null });
+                setNewPersonName('');
+                setNewPersonEn('');
+                toast.success('Персона добавлена');
+                void queryClient.invalidateQueries({ queryKey: ['admin-people'] });
+              }}
+              className="flex flex-wrap gap-2"
+            >
+              <input
+                type="text"
+                value={newPersonName}
+                onChange={(e) => setNewPersonName(e.target.value)}
+                placeholder="Имя (RU)…"
+                className="flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-1.5 text-sm"
+              />
+              <input
+                type="text"
+                value={newPersonEn}
+                onChange={(e) => setNewPersonEn(e.target.value)}
+                placeholder="Имя (EN)"
+                className="flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-1.5 text-sm"
+              />
+              <button type="submit" className="btn-press rounded-xl bg-[var(--ink-primary)] px-4 py-1.5 text-xs font-medium text-white cursor-pointer">
+                Добавить
+              </button>
+            </form>
+            <div className="divide-y divide-[var(--border-subtle)] max-h-96 overflow-y-auto">
+              {(peopleQuery.data ?? []).map((p) => (
+                <div key={p.id} className="flex items-center justify-between py-2 text-xs">
+                  <Link to={`/person/${p.id}`} className="hover:text-[var(--accent)]">
+                    {p.nameRu} {p.nameEn ? <span className="text-[var(--ink-muted)]">({p.nameEn})</span> : null}
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await cinemaApi.adminDeletePerson(p.id);
+                      void queryClient.invalidateQueries({ queryKey: ['admin-people'] });
+                    }}
+                    className="text-[var(--ink-muted)] hover:text-[var(--accent)] cursor-pointer"
+                  >
+                    <Trash size={14} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 5: MODERATION */}
       {tab === 'moderation' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <div className="lg:col-span-7 surface-card p-5 space-y-4">
@@ -808,6 +1217,7 @@ export function AdminPage() {
                       value={u.role}
                       onChange={async (e) => {
                         await cinemaApi.adminUpdateUserRole(u.id, e.target.value);
+                        toast.success('Роль обновлена');
                         void queryClient.invalidateQueries({ queryKey: ['admin-users'] });
                       }}
                       className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-xs"

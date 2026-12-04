@@ -3,6 +3,7 @@ using OnlineCinema.Api.Infrastructure.KinoApi;
 using OnlineCinema.Api.Infrastructure.Media;
 using OnlineCinema.Api.Infrastructure.Persistence;
 using OnlineCinema.Api.Infrastructure.Persistence.Entities;
+using OnlineCinema.Api.Infrastructure.Seeding;
 
 namespace OnlineCinema.Api.Features;
 
@@ -30,13 +31,16 @@ public sealed record UpsertManualTitleRequest(
 public sealed record CreateSeasonRequest(int SeasonNumber, string Name, string? Overview, string? AirDate);
 public sealed record CreateEpisodeRequest(int EpisodeNumber, string Name, string? Overview, string? AirDate, int? RuntimeMinutes);
 public sealed record ImportCollectionRequest(string CollectionSlug, int Count, bool ImportEpisodes);
+public sealed record BulkSyncRequest(string Kind, int Pages);
+public sealed record UpsertPersonRequest(string NameRu, string? NameEn, string? PhotoUrl, string? BirthDate, string? Bio);
 
 public sealed class AdminService(
     CinemaDbContext db,
     CatalogService catalogService,
     IKinoApiClient kinoApi,
     LocalMediaService mediaService,
-    VideoTranscodeQueue transcodeQueue)
+    VideoTranscodeQueue transcodeQueue,
+    CatalogSyncService syncService)
 {
     public async Task<object> GetDashboardAsync(CancellationToken ct)
     {
@@ -46,6 +50,7 @@ public sealed class AdminService(
         var usersCount = await db.Users.CountAsync(ct);
         var commentsCount = await db.Comments.CountAsync(ct);
         var hiddenComments = await db.Comments.CountAsync(c => c.IsHidden, ct);
+        var articlesCount = await db.Articles.CountAsync(ct);
         var transcodingCount = await db.Titles.CountAsync(t =>
             t.VideoTranscodeStatus == VideoTranscodeStatus.Pending ||
             t.VideoTranscodeStatus == VideoTranscodeStatus.Processing, ct);
@@ -58,9 +63,54 @@ public sealed class AdminService(
             usersCount,
             commentsCount,
             hiddenComments,
+            articlesCount,
             transcodingCount,
             kinoApiConfigured = kinoApi.IsConfigured
         };
+    }
+
+    public async Task<object> GetSyncStatusAsync(CancellationToken ct)
+    {
+        var state = await db.SyncStates.AsNoTracking()
+            .SingleOrDefaultAsync(s => s.Id == CatalogSyncService.ChangesSyncKey, ct);
+        var cacheCount = await db.KinoApiCacheEntries.CountAsync(ct);
+        var totalTitles = await db.Titles.CountAsync(ct);
+
+        return new
+        {
+            totalTitles,
+            cacheEntries = cacheCount,
+            metrics = kinoApi.GetMetrics(),
+            cursor = state?.Cursor,
+            lastSyncedAt = state?.LastSyncedAt,
+            lastBatchCount = state?.LastBatchCount ?? 0,
+            totalSyncedTitles = state?.TotalSyncedTitles ?? 0,
+            lastError = state?.LastError
+        };
+    }
+
+    public async Task<object> TriggerCursorSyncAsync(CancellationToken ct)
+    {
+        var (updatedCount, nextCursor) = await syncService.RunIncrementalCursorSyncAsync(ct);
+        return new { updatedCount, nextCursor };
+    }
+
+    public async Task<object> TriggerBulkPagesAsync(BulkSyncRequest req, CancellationToken ct)
+    {
+        var pages = Math.Clamp(req.Pages, 1, 6);
+        var kind = req.Kind?.Equals("series", StringComparison.OrdinalIgnoreCase) == true
+            ? TitleKind.Series
+            : TitleKind.Movie;
+
+        var startPage = Math.Max(1, (await db.Titles.CountAsync(t => t.Kind == kind, ct) / 50) + 1);
+        var added = 0;
+        for (var i = 0; i < pages; i++)
+        {
+            var res = await kinoApi.BrowseTitlesAsync(kind, null, null, null, null, null, null, "popularity", startPage + i, 50, ct);
+            if (res.Items.Count == 0) break;
+            added += await catalogService.UpsertCardsBulkAsync(res.Items, ct);
+        }
+        return new { added, kind = kind == TitleKind.Series ? "series" : "movie", startPage, pages };
     }
 
     public async Task<TitleDetailDto> CreateManualTitleAsync(UpsertManualTitleRequest req, CancellationToken ct)
@@ -275,6 +325,79 @@ public sealed class AdminService(
         }
 
         return new { requested = limit, importedCount = imported.Count, items = imported };
+    }
+
+    public async Task<object> GetGenresAsync(CancellationToken ct)
+    {
+        return await db.Genres.AsNoTracking()
+            .OrderBy(g => g.Name)
+            .Select(g => new { id = g.Id, name = g.Name, slug = g.Slug, titlesCount = g.TitleGenres.Count })
+            .ToListAsync(ct);
+    }
+
+    public async Task<object> CreateGenreAsync(string name, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("Укажите название жанра.");
+        var clean = name.Trim().ToLowerInvariant();
+        var slug = MediaUrlHelper.Slugify(clean);
+        if (await db.Genres.AnyAsync(g => g.Name == clean || g.Slug == slug, ct))
+            throw new ArgumentException("Такой жанр уже существует.");
+        var g = new Genre { Name = clean, Slug = slug };
+        db.Genres.Add(g);
+        await db.SaveChangesAsync(ct);
+        return new { id = g.Id, name = g.Name, slug = g.Slug, titlesCount = 0 };
+    }
+
+    public async Task DeleteGenreAsync(int id, CancellationToken ct)
+    {
+        var g = await db.Genres.SingleOrDefaultAsync(x => x.Id == id, ct)
+            ?? throw new KeyNotFoundException("Жанр не найден.");
+        db.Genres.Remove(g);
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task<object> GetPeopleAsync(string? q, CancellationToken ct)
+    {
+        var query = db.People.AsNoTracking().AsQueryable();
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var term = q.Trim().ToLower();
+            query = query.Where(p => p.NameRu.ToLower().Contains(term) || (p.NameEn != null && p.NameEn.ToLower().Contains(term)));
+        }
+        return await query.OrderBy(p => p.NameRu).Take(60)
+            .Select(p => new
+            {
+                id = p.Id,
+                nameRu = p.NameRu,
+                nameEn = p.NameEn,
+                birthDate = p.BirthDate,
+                creditsCount = p.Credits.Count
+            })
+            .ToListAsync(ct);
+    }
+
+    public async Task<object> CreatePersonAsync(UpsertPersonRequest req, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(req.NameRu)) throw new ArgumentException("Укажите имя персоны.");
+        var p = new Person
+        {
+            NameRu = req.NameRu.Trim(),
+            NameEn = req.NameEn?.Trim(),
+            PhotoUrl = string.IsNullOrWhiteSpace(req.PhotoUrl) ? null : req.PhotoUrl.Trim(),
+            BirthDate = req.BirthDate?.Trim(),
+            Bio = req.Bio?.Trim()
+        };
+        db.People.Add(p);
+        await db.SaveChangesAsync(ct);
+        return new { id = p.Id, nameRu = p.NameRu, nameEn = p.NameEn, birthDate = p.BirthDate, creditsCount = 0 };
+    }
+
+    public async Task DeletePersonAsync(int id, CancellationToken ct)
+    {
+        var p = await db.People.SingleOrDefaultAsync(x => x.Id == id, ct)
+            ?? throw new KeyNotFoundException("Персона не найдена.");
+        db.People.Remove(p);
+        await db.SaveChangesAsync(ct);
     }
 
     public async Task<object> GetCommentsModerationAsync(CancellationToken ct)

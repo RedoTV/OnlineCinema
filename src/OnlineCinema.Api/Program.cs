@@ -1,6 +1,8 @@
 using System.Text;
+using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using OnlineCinema.Api.Features;
@@ -40,18 +42,48 @@ else
 builder.Services.AddHttpClient("KinoApi", c =>
 {
     c.Timeout = TimeSpan.FromSeconds(15);
+}).AddStandardResilienceHandler(options =>
+{
+    options.Retry.MaxRetryAttempts = 3;
+    options.Retry.UseJitter = true;
+    options.AttemptTimeout.Timeout = TimeSpan.FromSeconds(10);
+    options.TotalRequestTimeout.Timeout = TimeSpan.FromSeconds(35);
+    options.CircuitBreaker.SamplingDuration = TimeSpan.FromSeconds(30);
 });
+
 builder.Services.AddHttpClient("ImageProxy", c =>
 {
     c.Timeout = TimeSpan.FromSeconds(15);
-    c.DefaultRequestHeaders.UserAgent.ParseAdd("OnlineCinema/3.0");
+    c.DefaultRequestHeaders.UserAgent.ParseAdd("OnlineCinema/3.5");
 }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
 {
     AllowAutoRedirect = false
 });
+
 builder.Services.AddHttpClient("OnlinePlayback", c =>
 {
     c.Timeout = TimeSpan.FromSeconds(25);
+});
+
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("auth", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 12,
+            Window = TimeSpan.FromMinutes(1),
+            QueueLimit = 0
+        }));
+    options.AddPolicy("search", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 90,
+            Window = TimeSpan.FromMinutes(1),
+            QueueLimit = 4
+        }));
 });
 
 var jwtSecret = builder.Configuration["JwtSettings:Secret"];
@@ -95,13 +127,15 @@ builder.Services.AddSingleton<LocalMediaService>();
 builder.Services.AddSingleton<ImageProxyService>();
 builder.Services.AddSingleton<VideoTranscodeQueue>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<VideoTranscodeQueue>());
-builder.Services.AddHostedService<CatalogBootstrapService>();
+builder.Services.AddSingleton<CatalogSyncService>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<CatalogSyncService>());
 
 builder.Services.AddScoped<OnlinePlaybackGateway>();
 builder.Services.AddScoped<CatalogService>();
 builder.Services.AddScoped<TonightService>();
 builder.Services.AddScoped<LibraryService>();
 builder.Services.AddScoped<AnalyticsService>();
+builder.Services.AddScoped<ArticleService>();
 builder.Services.AddScoped<AdminService>();
 
 builder.Services.AddControllers();
@@ -111,15 +145,23 @@ var app = builder.Build();
 
 using (var scope = app.Services.CreateScope())
 {
-    await CatalogBootstrapService.EnsureDatabaseAndUsersAsync(scope.ServiceProvider, CancellationToken.None);
+    var startupLogger = scope.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger("Startup");
+    await CatalogSyncService.EnsureDatabaseAndEnvAdminAsync(scope.ServiceProvider, startupLogger, CancellationToken.None);
 }
 
 app.UseCors();
+app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 
-app.MapOpenApi();
-app.MapScalarApiReference();
+var enableDocs = app.Environment.IsDevelopment() ||
+                 builder.Configuration.GetValue("ENABLE_API_DOCS", false);
+if (enableDocs)
+{
+    app.MapOpenApi();
+    app.MapScalarApiReference();
+}
+
 app.MapControllers();
 
 app.Run();

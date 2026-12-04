@@ -1,6 +1,7 @@
 @import 'tailwindcss';
 @import '@fontsource-variable/golos-text';
 @import '@fontsource-variable/lora';
+@import 'plyr/dist/plyr.css';
 
 :root {
   --bg-canvas: #f8f7f4;
@@ -18,6 +19,8 @@
   --rating-kp: #1e7e34;
   --rating-gold: #b07d12;
   --cinema-stage: #0d0d0f;
+
+  --plyr-color-main: #c83e2b;
 
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
@@ -100,22 +103,64 @@
   transform: translateY(-2px);
 }
 
-.modal-panel {
-  animation: modal-enter 200ms var(--ease-out);
+.article-prose {
+  font-size: 16px;
+  line-height: 1.75;
+  color: var(--ink-secondary);
 }
 
-@keyframes modal-enter {
-  from {
-    opacity: 0;
-    transform: translateY(6px) scale(0.98);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
+.article-prose h2,
+.article-prose h3 {
+  font-family: var(--font-serif);
+  color: var(--ink-primary);
+  margin-top: 1.6em;
+  margin-bottom: 0.6em;
+  font-weight: 600;
 }
 
-/* Custom subtle scrollbars matching archival paper palette */
+.article-prose h2 {
+  font-size: 1.5rem;
+}
+
+.article-prose h3 {
+  font-size: 1.2rem;
+}
+
+.article-prose p {
+  margin-bottom: 1em;
+}
+
+.article-prose ul,
+.article-prose ol {
+  margin: 0.8em 0 1.2em 1.4em;
+  list-style: disc;
+}
+
+.article-prose blockquote {
+  border-left: 3px solid var(--accent);
+  padding-left: 1rem;
+  color: var(--ink-primary);
+  font-style: italic;
+  margin: 1.2em 0;
+}
+
+.article-prose a {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.ProseMirror {
+  min-height: 180px;
+  outline: none;
+  padding: 12px 14px;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.ProseMirror p {
+  margin-bottom: 0.6em;
+}
+
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;

@@ -123,6 +123,70 @@ public static class KinoApiParser
         return list;
     }
 
+    public static List<KinoSuggestItem> ParseSuggest(JsonNode? root)
+    {
+        if (root?["data"] is not JsonArray arr) return [];
+        var list = new List<KinoSuggestItem>(arr.Count);
+        foreach (var item in arr)
+        {
+            if (item is not JsonObject obj) continue;
+            var id = TryInt(obj["id"]);
+            if (!id.HasValue) continue;
+            var typeStr = TryString(obj["type"]) ?? "movie";
+            var kind = typeStr.Equals("tv", StringComparison.OrdinalIgnoreCase) ? TitleKind.Series : TitleKind.Movie;
+            var titleRu = TryString(obj["title_ru"]) ?? TryString(obj["title_en"]) ?? TryString(obj["original_title"]) ?? "Без названия";
+            list.Add(new KinoSuggestItem(
+                id.Value,
+                kind,
+                titleRu,
+                TryString(obj["original_title"]) ?? TryString(obj["title_en"]),
+                TryInt(obj["year"]),
+                NormalizeImageUrl(TryString(obj["poster"])),
+                TryDecimal(obj["rating"])));
+        }
+        return list;
+    }
+
+    public static KinoChangesPage ParseChanges(JsonNode? root)
+    {
+        var items = new List<KinoChangeItem>();
+        if (root?["data"] is JsonArray arr)
+        {
+            foreach (var node in arr)
+            {
+                if (node is not JsonObject obj) continue;
+                var idObj = obj["id"] as JsonObject;
+                var tmdbId = TryInt(idObj?["tmdb"]);
+                var kpId = TryLong(idObj?["kinopoisk"]);
+                var typeStr = TryString(obj["type"]) ?? "movie";
+                var kind = typeStr.Equals("tv", StringComparison.OrdinalIgnoreCase) ? TitleKind.Series : TitleKind.Movie;
+                DateTimeOffset? updatedAt = null;
+                if (TryString(obj["updatedAt"]) is { } dtStr && DateTimeOffset.TryParse(dtStr, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var parsed))
+                    updatedAt = parsed;
+                items.Add(new KinoChangeItem(tmdbId, kpId, kind, updatedAt));
+            }
+        }
+
+        var meta = root?["meta"] as JsonObject;
+        var hasMore = meta?["hasMore"] is JsonValue hm && hm.TryGetValue<bool>(out var b) && b;
+        var nextCursor = TryString(meta?["nextCursor"]);
+        return new KinoChangesPage(items, hasMore, nextCursor);
+    }
+
+    public static KinoSkipMarkers? ParseSkipMarkers(JsonNode? root)
+    {
+        if (root?["data"] is not JsonObject obj) return null;
+        var introStart = TryDouble(obj["introStart"]);
+        var introEnd = TryDouble(obj["introEnd"]);
+        var recapStart = TryDouble(obj["recapStart"]);
+        var recapEnd = TryDouble(obj["recapEnd"]);
+        var creditsStart = TryDouble(obj["creditsStart"]);
+        var creditsEnd = TryDouble(obj["creditsEnd"]);
+        if (introStart is null && introEnd is null && recapStart is null && creditsStart is null)
+            return null;
+        return new KinoSkipMarkers(introStart, introEnd, recapStart, recapEnd, creditsStart, creditsEnd);
+    }
+
     public static List<KinoCreditItem> ParseCredits(JsonNode? root)
     {
         if (root?["data"] is not JsonArray arr) return [];
@@ -241,13 +305,17 @@ public static class KinoApiParser
         return new KinoFiltersData(genres, countries, years);
     }
 
-    public static (int Total, int Page, int Limit) ParseMetaPagination(JsonNode? root, int fallbackCount, int defaultPage, int defaultLimit)
+    public static (int Total, int Page, int Limit, bool HasNext) ParseMetaPagination(
+        JsonNode? root, int fallbackCount, int defaultPage, int defaultLimit)
     {
         var meta = root?["meta"] as JsonObject;
         var total = TryInt(meta?["total"]) ?? TryInt(meta?["count"]) ?? fallbackCount;
         var page = TryInt(meta?["page"]) ?? defaultPage;
         var limit = TryInt(meta?["limit"]) ?? defaultLimit;
-        return (total, page, limit);
+        var hasNext = meta?["hasNext"] is JsonValue hn && hn.TryGetValue<bool>(out var b)
+            ? b
+            : fallbackCount >= limit && limit > 0;
+        return (total, page, limit, hasNext);
     }
 
     private static (decimal? Value, int? Votes) ParseRatingEntry(JsonNode? node)
@@ -325,6 +393,16 @@ public static class KinoApiParser
         if (v.TryGetValue<double>(out var d)) return (decimal)d;
         if (v.TryGetValue<int>(out var i)) return i;
         if (v.TryGetValue<string>(out var s) && decimal.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed)) return parsed;
+        return null;
+    }
+
+    private static double? TryDouble(JsonNode? node)
+    {
+        if (node is not JsonValue v) return null;
+        if (v.TryGetValue<double>(out var d)) return d;
+        if (v.TryGetValue<decimal>(out var m)) return (double)m;
+        if (v.TryGetValue<int>(out var i)) return i;
+        if (v.TryGetValue<string>(out var s) && double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed)) return parsed;
         return null;
     }
 }

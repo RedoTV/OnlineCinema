@@ -13,11 +13,18 @@ public sealed record SaveProgressRequest(int TitleId, int? EpisodeId, int Positi
 public sealed class LibraryController(LibraryService library) : ControllerBase
 {
     [HttpGet]
-    public async Task<IActionResult> GetMyLibrary(CancellationToken ct)
+    public async Task<IActionResult> GetMyLibrary(
+        [FromQuery] string? status = null,
+        [FromQuery] string? kind = null,
+        [FromQuery] string? q = null,
+        [FromQuery] string? sort = null,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 24,
+        CancellationToken ct = default)
     {
         var userId = User.GetUserId();
         if (!userId.HasValue) return Unauthorized();
-        return Ok(await library.GetUserLibraryAsync(userId.Value, ct));
+        return Ok(await library.GetUserLibraryAsync(userId.Value, status, kind, q, sort, page, pageSize, ct));
     }
 }
 

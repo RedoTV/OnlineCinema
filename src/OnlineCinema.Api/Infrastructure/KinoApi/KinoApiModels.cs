@@ -85,4 +85,43 @@ public sealed record KinoPagedResult<T>(
     List<T> Items,
     int Total,
     int Page,
-    int Limit);
+    int Limit,
+    bool HasNext = false);
+
+public sealed record KinoSuggestItem(
+    int TmdbId,
+    TitleKind Kind,
+    string TitleRu,
+    string? TitleOriginal,
+    int? Year,
+    string? PosterUrl,
+    decimal? Rating);
+
+public sealed record KinoBatchLookupItem(string Source, string Id, TitleKind? Kind = null);
+
+public sealed record KinoChangeItem(
+    int? TmdbId,
+    long? KinopoiskId,
+    TitleKind Kind,
+    DateTimeOffset? UpdatedAt);
+
+public sealed record KinoChangesPage(
+    List<KinoChangeItem> Items,
+    bool HasMore,
+    string? NextCursor);
+
+public sealed record KinoSkipMarkers(
+    double? IntroStart,
+    double? IntroEnd,
+    double? RecapStart,
+    double? RecapEnd,
+    double? CreditsStart,
+    double? CreditsEnd);
+
+public sealed record KinoClientMetrics(
+    bool Configured,
+    long CacheHitsL1,
+    long CacheHitsL2,
+    long UpstreamRequests,
+    long CoalescedHits,
+    long RateLimit429Count);

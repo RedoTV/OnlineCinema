@@ -1,14 +1,20 @@
 import axios from 'axios';
 import type {
+  ArticleDetail,
+  ArticleSummary,
   AuthResponse,
   AuthUser,
   CommentItem,
   ContinueWatchingItem,
+  LibraryStats,
   LibraryStatus,
   LiveSearchResponse,
   OnlineMenu,
   PagedResponse,
   PersonDetail,
+  SelectionRoom,
+  SkipMarkers,
+  SuggestItem,
   TitleDetail,
   TitleSummary,
   TonightCandidate,
@@ -65,12 +71,16 @@ export function extractErrorMessage(err: unknown, fallback = 'Произошла
     if (data?.message) return data.message;
     if (err.response?.status === 401) return 'Требуется авторизация.';
     if (err.response?.status === 403) return 'Недостаточно прав для этого действия.';
+    if (err.response?.status === 429) return 'Слишком много запросов. Подождите несколько секунд.';
   }
   return fallback;
 }
 
 export const cinemaApi = {
-  // Auth
+  // Auth & Setup
+  setupStatus: () => api.get<{ needsSetup: boolean }>('/auth/setup-status').then((r) => r.data),
+  setupAdmin: (payload: { username: string; email: string; password: string; displayName?: string }) =>
+    api.post<AuthResponse>('/auth/setup', payload).then((r) => r.data),
   login: (login: string, password: string) =>
     api.post<AuthResponse>('/auth/login', { login, password }).then((r) => r.data),
   register: (payload: { username: string; email: string; password: string; displayName?: string }) =>
@@ -87,6 +97,7 @@ export const cinemaApi = {
       moviesCount: number;
       seriesCount: number;
       manualCount: number;
+      kinoStats?: { movies?: number; tv?: number; episodes?: number; people?: number };
     }>('/catalog/status').then((r) => r.data),
 
   getFeaturedHome: () =>
@@ -97,6 +108,8 @@ export const cinemaApi = {
       kinoApiConfigured: boolean;
     }>('/catalog/featured').then((r) => r.data),
 
+  getPersonalized: () => api.get<TitleSummary[]>('/catalog/personalized').then((r) => r.data),
+
   getFilters: () =>
     api.get<{
       localGenres: { name: string; titles: number }[];
@@ -106,29 +119,49 @@ export const cinemaApi = {
       kinoCountries: { name: string; titles: number }[];
     }>('/catalog/filters').then((r) => r.data),
 
+  browseCatalog: (params: Record<string, string | number | undefined>) =>
+    api.get<PagedResponse<TitleSummary>>('/catalog/browse', { params }).then((r) => r.data),
+
   getCatalogTitles: (params: Record<string, string | number | undefined>) =>
     api.get<PagedResponse<TitleSummary>>('/catalog/titles', { params }).then((r) => r.data),
+
+  suggest: (q: string, kind?: string) =>
+    api.get<SuggestItem[]>('/catalog/suggest', { params: { q, kind } }).then((r) => r.data),
 
   liveSearch: (q: string, kind?: string) =>
     api.get<LiveSearchResponse>('/catalog/live-search', { params: { q, kind } }).then((r) => r.data),
 
-  getCollection: (slug: string, page = 1, limit = 20) =>
+  getCollection: (slug: string, page = 1, limit = 24) =>
     api.get<PagedResponse<TitleSummary>>(`/catalog/collections/${slug}`, { params: { page, limit } }).then((r) => r.data),
+
+  getAnime: (page = 1, limit = 24) =>
+    api.get<PagedResponse<TitleSummary>>('/catalog/anime', { params: { page, limit } }).then((r) => r.data),
+
+  getCalendar: (kind?: string, limit = 36) =>
+    api.get<PagedResponse<TitleSummary>>('/catalog/calendar', { params: { kind, limit } }).then((r) => r.data),
 
   // Titles & People
   getTitle: (id: number) => api.get<TitleDetail>(`/titles/${id}`).then((r) => r.data),
+  getSimilar: (id: number) => api.get<TitleSummary[]>(`/titles/${id}/similar`).then((r) => r.data),
+  getSkipMarkers: (id: number, season?: number, episode?: number) =>
+    api.get<SkipMarkers>(`/titles/${id}/skip-markers`, { params: { season, episode } }).then((r) => r.data),
   materializeTitle: (payload: { source: string; externalId: string; kind?: string }) =>
     api.post<TitleDetail>('/titles/materialize', payload).then((r) => r.data),
   recordView: (id: number) => api.post(`/titles/${id}/view`),
   getPerson: (id: number) => api.get<PersonDetail>(`/people/${id}`).then((r) => r.data),
 
   // Library & Actions
-  getLibrary: () =>
+  getLibrary: (params?: { status?: string; kind?: string; q?: string; sort?: string; page?: number; pageSize?: number }) =>
     api.get<{
+      stats: LibraryStats;
       items: UserLibraryItem[];
+      total: number;
+      page: number;
+      pageSize: number;
+      hasMore: boolean;
       ratings: { titleId: number; score: number; updatedAt: string; title: TitleSummary }[];
       continueWatching: ContinueWatchingItem[];
-    }>('/library').then((r) => r.data),
+    }>('/library', { params }).then((r) => r.data),
 
   setStatus: (titleId: number, status: LibraryStatus) =>
     api.put<{ status: LibraryStatus }>(`/titles/${titleId}/status`, { status }).then((r) => r.data),
@@ -156,7 +189,7 @@ export const cinemaApi = {
   browseOnlinePlayback: (cursor: string, fresh = false) =>
     api.get<OnlineMenu>('/online-playback/browse', { params: { cursor, fresh } }).then((r) => r.data),
 
-  // Tonight
+  // Tonight & Group Rooms
   recommendTonight: (payload: {
     mood?: string;
     kind?: string;
@@ -167,12 +200,36 @@ export const cinemaApi = {
     excludeWatched: boolean;
     participants: TonightParticipant[];
   }) => api.post<TonightCandidate[]>('/tonight/recommend', payload).then((r) => r.data),
+  createRoom: (payload: {
+    name: string;
+    mood?: string;
+    kind?: string;
+    maxRuntimeMinutes?: number | null;
+    minRating?: number | null;
+    excludeWatched: boolean;
+  }) => api.post<SelectionRoom>('/tonight/rooms', payload).then((r) => r.data),
+  getRoom: (code: string) => api.get<SelectionRoom>(`/tonight/rooms/${code}`).then((r) => r.data),
+  joinRoom: (code: string, payload: { displayName: string; preferredGenres: string[]; excludedGenres: string[]; includeWatchHistory: boolean }) =>
+    api.post<SelectionRoom>(`/tonight/rooms/${code}/participants`, payload).then((r) => r.data),
+  removeRoomParticipant: (code: string, participantId: number) =>
+    api.delete<SelectionRoom>(`/tonight/rooms/${code}/participants/${participantId}`).then((r) => r.data),
+  recommendRoom: (code: string) =>
+    api.post<TonightCandidate[]>(`/tonight/rooms/${code}/recommend`).then((r) => r.data),
+
+  // Articles / Journal
+  getArticles: (params?: { category?: string; q?: string; page?: number; pageSize?: number }) =>
+    api.get<PagedResponse<ArticleSummary>>('/articles', { params }).then((r) => r.data),
+  getArticle: (idOrSlug: string) => api.get<ArticleDetail>(`/articles/${idOrSlug}`).then((r) => r.data),
 
   // Analytics
   getAnalyticsOverview: (days = 30) => api.get('/analytics/overview', { params: { days } }).then((r) => r.data),
 
   // Admin
   adminDashboard: () => api.get('/admin/dashboard').then((r) => r.data),
+  adminSyncStatus: () => api.get('/admin/sync/status').then((r) => r.data),
+  adminSyncChanges: () => api.post<{ updatedCount: number; nextCursor: string | null }>('/admin/sync/changes').then((r) => r.data),
+  adminSyncBulk: (payload: { kind: string; pages: number }) =>
+    api.post<{ added: number; kind: string }>('/admin/sync/bulk', payload).then((r) => r.data),
   adminCreateTitle: (payload: Record<string, unknown>) =>
     api.post<TitleDetail>('/admin/titles', payload).then((r) => r.data),
   adminUpdateTitle: (id: number, payload: Record<string, unknown>) =>
@@ -202,10 +259,26 @@ export const cinemaApi = {
     api.post<TitleDetail>('/admin/kino/import', payload).then((r) => r.data),
   adminImportCollection: (payload: { collectionSlug: string; count: number; importEpisodes: boolean }) =>
     api.post<{ requested: number; importedCount: number }>('/admin/kino/import-collection', payload).then((r) => r.data),
+  adminCreateArticle: (payload: Record<string, unknown>) =>
+    api.post<ArticleDetail>('/admin/articles', payload).then((r) => r.data),
+  adminUpdateArticle: (id: number, payload: Record<string, unknown>) =>
+    api.put<ArticleDetail>(`/admin/articles/${id}`, payload).then((r) => r.data),
+  adminDeleteArticle: (id: number) => api.delete(`/admin/articles/${id}`),
+  adminUploadArticleCover: (id: number, file: File) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    return api.post<{ coverUrl: string }>(`/admin/articles/${id}/cover`, fd).then((r) => r.data);
+  },
+  adminGenres: () => api.get<{ id: number; name: string; slug: string; titlesCount: number }[]>('/admin/genres').then((r) => r.data),
+  adminCreateGenre: (name: string) => api.post('/admin/genres', { name }).then((r) => r.data),
+  adminDeleteGenre: (id: number) => api.delete(`/admin/genres/${id}`),
+  adminPeople: (q?: string) => api.get<{ id: number; nameRu: string; nameEn: string | null; birthDate: string | null; creditsCount: number }[]>('/admin/people', { params: { q } }).then((r) => r.data),
+  adminCreatePerson: (payload: Record<string, unknown>) => api.post('/admin/people', payload).then((r) => r.data),
+  adminDeletePerson: (id: number) => api.delete(`/admin/people/${id}`),
   adminComments: () => api.get('/admin/comments').then((r) => r.data),
   adminSetCommentVisibility: (commentId: number, isHidden: boolean) =>
     api.patch(`/admin/comments/${commentId}/visibility`, { isHidden }),
-  adminDeleteComment: (commentId: number) => api.delete(`/admin/comments/${commentId}`),
+  adminDeleteComment: (commentId: number) => api.delete(`/comments/${commentId}`),
   adminUsers: () => api.get('/admin/users').then((r) => r.data),
   adminUpdateUserRole: (userId: number, role: string) =>
     api.patch(`/admin/users/${userId}/role`, { role }),

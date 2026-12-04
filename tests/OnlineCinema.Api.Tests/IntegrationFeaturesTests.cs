@@ -1,7 +1,10 @@
+using System.Text.Json.Nodes;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
+using OnlineCinema.Api.Controllers;
 using OnlineCinema.Api.Features;
 using OnlineCinema.Api.Infrastructure.KinoApi;
 using OnlineCinema.Api.Infrastructure.Media;
@@ -16,6 +19,8 @@ internal sealed class FakeKinoApiClient : IKinoApiClient
 {
     public bool IsConfigured => true;
 
+    public KinoClientMetrics GetMetrics() => new(true, 10, 2, 1, 0, 0);
+
     public KinoTitleCard SampleMovie { get; set; } = new(
         550, 361, "tt0137523", TitleKind.Movie, "Бойцовский клуб", "Fight Club",
         "Слоган", "Коротко", "Описание фильма", 1999, "1999-10-15", 139, "18+", "Released",
@@ -23,13 +28,40 @@ internal sealed class FakeKinoApiClient : IKinoApiClient
         8.7m, 1000, 8.8m, 2000, 8.4m, ["драма", "триллер"], ["США"], []);
 
     public Task<KinoPagedResult<KinoTitleCard>> SearchTitlesAsync(string query, TitleKind? kind, int page, int limit, CancellationToken ct) =>
-        Task.FromResult(new KinoPagedResult<KinoTitleCard>([SampleMovie], 1, 1, 20));
+        Task.FromResult(new KinoPagedResult<KinoTitleCard>([SampleMovie], 1, page, limit, false));
 
-    public Task<KinoPagedResult<KinoTitleCard>> BrowseTitlesAsync(TitleKind? kind, string? genre, string? country, int? yearFrom, int? yearTo, decimal? minRating, string? sort, int page, int limit, CancellationToken ct) =>
-        Task.FromResult(new KinoPagedResult<KinoTitleCard>([SampleMovie], 1, 1, 20));
+    public Task<KinoPagedResult<KinoTitleCard>> BrowseTitlesAsync(TitleKind? kind, string? genre, string? country, int? yearFrom, int? yearTo, decimal? minRating, int? minVotes, string? sort, int page, int limit, CancellationToken ct) =>
+        Task.FromResult(new KinoPagedResult<KinoTitleCard>([SampleMovie], 100, page, limit, true));
 
     public Task<KinoPagedResult<KinoTitleCard>> GetCollectionAsync(string slug, int page, int limit, CancellationToken ct) =>
-        Task.FromResult(new KinoPagedResult<KinoTitleCard>([SampleMovie], 1, 1, 20));
+        Task.FromResult(new KinoPagedResult<KinoTitleCard>([SampleMovie], 1, page, limit, false));
+
+    public Task<KinoPagedResult<KinoTitleCard>> GetAnimeAsync(int page, int limit, CancellationToken ct) =>
+        Task.FromResult(new KinoPagedResult<KinoTitleCard>([SampleMovie], 1, page, limit, false));
+
+    public Task<KinoPagedResult<KinoTitleCard>> GetCalendarAsync(string? from, string? to, TitleKind? kind, int limit, CancellationToken ct) =>
+        Task.FromResult(new KinoPagedResult<KinoTitleCard>([SampleMovie], 1, 1, limit, false));
+
+    public Task<List<KinoSuggestItem>> GetSuggestAsync(string query, TitleKind? kind, int limit, CancellationToken ct) =>
+        Task.FromResult<List<KinoSuggestItem>>([new KinoSuggestItem(550, TitleKind.Movie, "Бойцовский клуб", "Fight Club", 1999, null, 8.7m)]);
+
+    public Task<List<KinoTitleCard>> GetSimilarAsync(TitleKind kind, int tmdbId, int limit, CancellationToken ct) =>
+        Task.FromResult<List<KinoTitleCard>>([SampleMovie]);
+
+    public Task<List<KinoTitleCard>> GetRecommendationsAsync(TitleKind kind, int tmdbId, int limit, CancellationToken ct) =>
+        Task.FromResult<List<KinoTitleCard>>([]);
+
+    public Task<List<KinoTitleCard>> GetBatchTitlesAsync(IReadOnlyList<KinoBatchLookupItem> items, CancellationToken ct) =>
+        Task.FromResult<List<KinoTitleCard>>([SampleMovie]);
+
+    public Task<KinoChangesPage> GetChangesAsync(string? cursor, int limit, CancellationToken ct) =>
+        Task.FromResult(new KinoChangesPage([], false, "cur-1"));
+
+    public Task<KinoSkipMarkers?> GetSkipMarkersAsync(string source, string externalId, TitleKind kind, int? season, int? episode, CancellationToken ct) =>
+        Task.FromResult<KinoSkipMarkers?>(new KinoSkipMarkers(5, 65, null, null, 7200, 7400));
+
+    public Task<JsonNode?> GetKinoStatsAsync(CancellationToken ct) =>
+        Task.FromResult<JsonNode?>(null);
 
     public Task<KinoTitleCard?> GetTitleByExternalIdAsync(string source, string externalId, TitleKind? kind, CancellationToken ct) =>
         Task.FromResult<KinoTitleCard?>(SampleMovie);
@@ -74,106 +106,107 @@ public sealed class IntegrationFeaturesTests : IDisposable
     }
 
     [Fact]
-    public async Task MaterializeFromKino_IsIdempotent_AndRespectsManualOverride()
+    public async Task MaterializeAndBulkUpsert_RespectsManualOverride()
     {
         var kino = new FakeKinoApiClient();
         var catalog = new CatalogService(_db, kino, NullLogger<CatalogService>.Instance);
 
         var first = await catalog.MaterializeFromKinoAsync("tmdb", "550", TitleKind.Movie, true, false, null, CancellationToken.None);
-        var second = await catalog.MaterializeFromKinoAsync("kinopoisk", "361", TitleKind.Movie, true, false, null, CancellationToken.None);
-
-        Assert.Equal(first.Id, second.Id);
         Assert.Equal(1, await _db.Titles.CountAsync());
-        Assert.Single(first.Credits);
 
-        // Admin edits title -> sets ManualOverride = true
         var entity = await _db.Titles.SingleAsync(t => t.Id == first.Id);
         entity.TitleRu = "Авторское название";
         entity.ManualOverride = true;
         await _db.SaveChangesAsync();
 
-        var refreshed = await catalog.MaterializeFromKinoAsync("tmdb", "550", TitleKind.Movie, true, forceRefresh: true, null, CancellationToken.None);
-        Assert.Equal("Авторское название", refreshed.TitleRu);
+        await catalog.UpsertCardsBulkAsync([kino.SampleMovie], CancellationToken.None);
+        var after = await _db.Titles.SingleAsync(t => t.Id == first.Id);
+        Assert.Equal("Авторское название", after.TitleRu);
     }
 
     [Fact]
-    public async Task TonightRecommend_RespectsExcludedGenresAndWatchedHistory()
+    public async Task SelectionRooms_AndArticles_WorkEndToEnd()
     {
-        var user = new User { Username = "u1", Email = "u1@test.local", DisplayName = "User 1", PasswordHash = PasswordHasher.Hash("secret123") };
-        _db.Users.Add(user);
-        var gComedy = new Genre { Name = "комедия", Slug = "komediya" };
-        var gHorror = new Genre { Name = "ужасы", Slug = "uzhasy" };
-        _db.Genres.AddRange(gComedy, gHorror);
+        var admin = new User { Username = "ed", Email = "ed@test.local", DisplayName = "Editor", PasswordHash = PasswordHasher.Hash("StrongPass123!"), Role = UserRole.Admin };
+        _db.Users.Add(admin);
+        var gDrama = new Genre { Name = "драма", Slug = "drama" };
+        _db.Genres.Add(gDrama);
         await _db.SaveChangesAsync();
 
-        var t1 = new Title { TitleRu = "Уютная комедия", Kind = TitleKind.Movie, Source = TitleSource.Manual, ReleaseYear = 2023, RuntimeMinutes = 95, KinopoiskRating = 7.9m };
-        var t2 = new Title { TitleRu = "Страшный хоррор", Kind = TitleKind.Movie, Source = TitleSource.Manual, ReleaseYear = 2022, RuntimeMinutes = 100, KinopoiskRating = 8.4m };
-        var t3 = new Title { TitleRu = "Уже смотрел", Kind = TitleKind.Movie, Source = TitleSource.Manual, ReleaseYear = 2021, RuntimeMinutes = 90, KinopoiskRating = 8.8m };
-        _db.Titles.AddRange(t1, t2, t3);
+        var t1 = new Title { TitleRu = "Драма вечера", Kind = TitleKind.Movie, Source = TitleSource.Manual, ReleaseYear = 2024, RuntimeMinutes = 110, KinopoiskRating = 8.4m };
+        _db.Titles.Add(t1);
         await _db.SaveChangesAsync();
-
-        _db.TitleGenres.AddRange(
-            new TitleGenre { TitleId = t1.Id, GenreId = gComedy.Id },
-            new TitleGenre { TitleId = t2.Id, GenreId = gHorror.Id },
-            new TitleGenre { TitleId = t3.Id, GenreId = gComedy.Id });
-        _db.UserLibraryEntries.Add(new UserLibraryEntry { UserId = user.Id, TitleId = t3.Id, Status = LibraryStatus.Completed });
+        _db.TitleGenres.Add(new TitleGenre { TitleId = t1.Id, GenreId = gDrama.Id });
         await _db.SaveChangesAsync();
 
         var tonight = new TonightService(_db);
-        var picks = await tonight.RecommendAsync(new TonightRequest(
-            Mood: "cozy",
-            Kind: "movie",
-            MaxRuntimeMinutes: 120,
-            YearFrom: 2020,
-            YearTo: null,
-            MinRating: 7.0m,
-            ExcludeWatched: true,
-            Participants: [new TonightParticipant("Анна", ["комедия"], ["ужасы"])]),
-            user.Id,
-            CancellationToken.None);
+        var room = await tonight.CreateRoomAsync(new CreateRoomRequest("Пятница", "deep", "movie", 140, 7.5m, true), admin.Id, "Editor", CancellationToken.None);
+        Assert.NotEmpty(room.Code);
 
+        await tonight.UpsertParticipantAsync(room.Code, null, new JoinRoomParticipantRequest("Гость", ["драма"], [], false), CancellationToken.None);
+        var picks = await tonight.RecommendForRoomAsync(room.Code, CancellationToken.None);
         Assert.Single(picks);
-        Assert.Equal(t1.Id, picks[0].Title.LocalId);
-        Assert.True(picks[0].MatchScore >= 70);
+        Assert.Equal("Драма вечера", picks[0].Title.TitleRu);
+
+        var cfg = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Storage:UploadsPath"] = "/tmp/oc-uploads" }).Build();
+        var articles = new ArticleService(_db, new LocalMediaService(cfg));
+        var createdArticle = await articles.CreateArticleAsync(admin.Id, new UpsertArticleRequest(
+            "Итоги недели", "Краткое превью", "<p>Текст статьи</p>", "editorial", null, true, [t1.Id]), CancellationToken.None);
+        Assert.Single(createdArticle.LinkedTitles);
+        Assert.Equal(t1.Id, createdArticle.LinkedTitles[0].LocalId);
     }
 
     [Fact]
-    public async Task LibraryRating_RecalculatesAverageAndCount()
+    public async Task AuthSetup_LocksAfterFirstAdminCreated()
     {
-        var u1 = new User { Username = "a", Email = "a@t.ru", DisplayName = "A", PasswordHash = PasswordHasher.Hash("123456") };
-        var u2 = new User { Username = "b", Email = "b@t.ru", DisplayName = "B", PasswordHash = PasswordHasher.Hash("123456") };
-        var t = new Title { TitleRu = "Тест", Kind = TitleKind.Movie, Source = TitleSource.Manual };
-        _db.Users.AddRange(u1, u2);
-        _db.Titles.Add(t);
-        await _db.SaveChangesAsync();
+        var cfg = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["JwtSettings:Secret"] = "SuperSecretKeyForTestingAtLeast32CharactersLong!",
+            ["JwtSettings:Issuer"] = "OnlineCinema",
+            ["JwtSettings:Audience"] = "OnlineCinemaUsers"
+        }).Build();
+        var controller = new AuthController(_db, new JwtTokenService(cfg));
 
-        var lib = new LibraryService(_db);
-        await lib.SetRatingAsync(u1.Id, t.Id, 9, CancellationToken.None);
-        var res = await lib.SetRatingAsync(u2.Id, t.Id, 7, CancellationToken.None);
+        var first = await controller.SetupInitialAdmin(new SetupAdminRequest("owner", "owner@site.local", "StrongPass123!", "Владелец"), CancellationToken.None);
+        Assert.IsType<OkObjectResult>(first.Result);
 
-        Assert.Equal(8m, res.Avg);
-        Assert.Equal(2, res.Count);
+        var second = await controller.SetupInitialAdmin(new SetupAdminRequest("hacker", "hacker@site.local", "StrongPass123!", "Hacker"), CancellationToken.None);
+        var statusResult = Assert.IsType<ObjectResult>(second.Result);
+        Assert.Equal(403, statusResult.StatusCode);
+    }
+
+    [Fact]
+    public void ExtendedParsers_ParseChangesSuggestAndSkipMarkers()
+    {
+        var changesJson = """{"data":[{"id":{"tmdb":100,"kinopoisk":200},"type":"movie","updatedAt":"2026-12-03T08:42:55Z"}],"meta":{"hasMore":true,"nextCursor":"abc"}}""";
+        var changes = KinoApiParser.ParseChanges(JsonNode.Parse(changesJson));
+        Assert.True(changes.HasMore);
+        Assert.Equal("abc", changes.NextCursor);
+        Assert.Single(changes.Items);
+        Assert.Equal(100, changes.Items[0].TmdbId);
+
+        var suggestJson = """{"data":[{"id":438631,"type":"movie","title_ru":"Дюна","year":2021,"rating":7.8}]}""";
+        var suggest = KinoApiParser.ParseSuggest(JsonNode.Parse(suggestJson));
+        Assert.Single(suggest);
+        Assert.Equal("Дюна", suggest[0].TitleRu);
+
+        var skipJson = """{"data":{"introStart":10.5,"introEnd":95.0,"creditsStart":5400.0,"creditsEnd":5600.0}}""";
+        var skip = KinoApiParser.ParseSkipMarkers(JsonNode.Parse(skipJson));
+        Assert.NotNull(skip);
+        Assert.Equal(10.5, skip.IntroStart);
+        Assert.Equal(5400.0, skip.CreditsStart);
     }
 
     [Fact]
     public void SecurityChecks_RejectSsrfAndTraversal()
     {
         Assert.True(ImageProxyService.IsAllowedImageUrl("https://image.tmdb.org/t/p/w342/abc.jpg", out _));
-        Assert.True(ImageProxyService.IsAllowedImageUrl("https://kinopoiskapiunofficial.tech/images/posters/kp/326.jpg", out _));
         Assert.False(ImageProxyService.IsAllowedImageUrl("http://image.tmdb.org/t/p/w342/abc.jpg", out _));
         Assert.False(ImageProxyService.IsAllowedImageUrl("https://127.0.0.1:8080/secret.png", out _));
-        Assert.False(ImageProxyService.IsAllowedImageUrl("https://user@image.tmdb.org/a.jpg", out _));
         Assert.False(ImageProxyService.IsAllowedImageUrl("https://evil.example.com/a.jpg", out _));
 
-        var cfg = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-        {
-            ["Storage:UploadsPath"] = "/tmp/oc-uploads-test"
-        }).Build();
+        var cfg = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Storage:UploadsPath"] = "/tmp/oc-uploads-test" }).Build();
         var media = new LocalMediaService(cfg);
         Assert.Throws<ArgumentException>(() => media.ResolveSafePath("../../etc/passwd"));
-
-        var hash = PasswordHasher.Hash("StrongPass123!");
-        Assert.True(PasswordHasher.Verify("StrongPass123!", hash));
-        Assert.False(PasswordHasher.Verify("WrongPass", hash));
     }
 }

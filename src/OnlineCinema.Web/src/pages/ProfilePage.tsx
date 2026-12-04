@@ -59,6 +59,9 @@ export function ProfilePage() {
           <p className="mt-1 text-sm text-[var(--ink-muted)]">
             @{user.username} · {user.email} · Роль: {user.role}
           </p>
+          <Link to="/library" className="mt-2 inline-block text-xs font-medium text-[var(--accent)] hover:underline">
+            Открыть полную библиотеку с фильтрами и статистикой →
+          </Link>
         </div>
         <form
           onSubmit={(e) => {

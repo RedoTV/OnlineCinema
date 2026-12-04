@@ -11,6 +11,51 @@ public sealed class TonightController(TonightService tonight) : ControllerBase
     {
         return Ok(await tonight.RecommendAsync(req, User.GetUserId(), ct));
     }
+
+    [HttpPost("rooms")]
+    public async Task<ActionResult<SelectionRoomDto>> CreateRoom([FromBody] CreateRoomRequest req, CancellationToken ct)
+    {
+        var displayName = User.FindFirst("display_name")?.Value ?? User.Identity?.Name;
+        return Ok(await tonight.CreateRoomAsync(req, User.GetUserId(), displayName, ct));
+    }
+
+    [HttpGet("rooms/{code}")]
+    public async Task<ActionResult<SelectionRoomDto>> GetRoom(string code, CancellationToken ct)
+    {
+        var room = await tonight.GetRoomAsync(code, ct);
+        return room is null ? NotFound(new { message = "Комната не найдена." }) : Ok(room);
+    }
+
+    [HttpPost("rooms/{code}/participants")]
+    public async Task<ActionResult<SelectionRoomDto>> JoinRoom(string code, [FromBody] JoinRoomParticipantRequest req, CancellationToken ct)
+    {
+        try
+        {
+            return Ok(await tonight.UpsertParticipantAsync(code, User.GetUserId(), req, ct));
+        }
+        catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
+        catch (ArgumentException ex) { return BadRequest(new { message = ex.Message }); }
+    }
+
+    [HttpDelete("rooms/{code}/participants/{participantId:int}")]
+    public async Task<ActionResult<SelectionRoomDto>> RemoveParticipant(string code, int participantId, CancellationToken ct)
+    {
+        try
+        {
+            return Ok(await tonight.RemoveParticipantAsync(code, participantId, ct));
+        }
+        catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
+    }
+
+    [HttpPost("rooms/{code}/recommend")]
+    public async Task<ActionResult<List<TonightCandidateDto>>> RecommendRoom(string code, CancellationToken ct)
+    {
+        try
+        {
+            return Ok(await tonight.RecommendForRoomAsync(code, ct));
+        }
+        catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
+    }
 }
 
 [ApiController, Route("api/analytics")]

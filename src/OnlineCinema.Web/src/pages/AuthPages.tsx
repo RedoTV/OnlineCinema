@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { extractErrorMessage } from '../api/client';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
+import { cinemaApi, extractErrorMessage, persistAuth } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 
 export function LoginPage() {
@@ -10,6 +11,15 @@ export function LoginPage() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  const setupQuery = useQuery({
+    queryKey: ['setup-status'],
+    queryFn: () => cinemaApi.setupStatus(),
+  });
+
+  if (setupQuery.data?.needsSetup) {
+    return <Navigate to="/setup" replace />;
+  }
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -31,7 +41,7 @@ export function LoginPage() {
         <div>
           <h1 className="font-editorial text-2xl font-semibold">Вход в Кинотеку</h1>
           <p className="mt-1 text-sm text-[var(--ink-secondary)]">
-            Личные списки, оценки 1–10 и синхронизация прогресса просмотра.
+            Личная медиатека, оценки 1–10 и синхронизация прогресса просмотра.
           </p>
         </div>
 
@@ -41,9 +51,9 @@ export function LoginPage() {
             <input
               type="text"
               required
+              autoComplete="username"
               value={loginInput}
               onChange={(e) => setLoginInput(e.target.value)}
-              placeholder="admin@onlinecinema.local"
               className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-sm"
             />
           </label>
@@ -53,6 +63,7 @@ export function LoginPage() {
             <input
               type="password"
               required
+              autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-sm"
@@ -69,12 +80,6 @@ export function LoginPage() {
             {busy ? 'Вход…' : 'Войти'}
           </button>
         </form>
-
-        <div className="rounded-xl bg-[var(--bg-subtle)] p-3 text-xs text-[var(--ink-secondary)] space-y-1">
-          <div className="font-medium text-[var(--ink-primary)]">Демо-доступ:</div>
-          <div>Администратор: <code className="text-[var(--ink-primary)]">admin@onlinecinema.local</code> / <code>Admin123!</code></div>
-          <div>Зритель: <code className="text-[var(--ink-primary)]">viewer@onlinecinema.local</code> / <code>Viewer123!</code></div>
-        </div>
 
         <p className="text-center text-xs text-[var(--ink-muted)]">
           Нет аккаунта?{' '}
@@ -179,6 +184,109 @@ export function RegisterPage() {
             Войти
           </Link>
         </p>
+      </div>
+    </div>
+  );
+}
+
+export function SetupPage() {
+  const { refreshUser } = useAuth();
+  const navigate = useNavigate();
+  const [username, setUsername] = useState('admin');
+  const [email, setEmail] = useState('');
+  const [displayName, setDisplayName] = useState('Администратор');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const setupQuery = useQuery({
+    queryKey: ['setup-status'],
+    queryFn: () => cinemaApi.setupStatus(),
+  });
+
+  if (setupQuery.data && !setupQuery.data.needsSetup) {
+    return <Navigate to="/login" replace />;
+  }
+
+  async function handleSetup(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setBusy(true);
+    try {
+      const res = await cinemaApi.setupAdmin({ username, email, password, displayName });
+      persistAuth(res);
+      await refreshUser();
+      navigate('/admin');
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="mx-auto max-w-md px-4 py-14">
+      <div className="surface-card p-6 sm:p-8 space-y-6">
+        <div>
+          <h1 className="font-editorial text-2xl font-semibold">Первичная настройка</h1>
+          <p className="mt-1 text-sm text-[var(--ink-secondary)]">
+            Создайте первого администратора для управления сайтом. После создания эта страница будет навсегда заблокирована.
+          </p>
+        </div>
+
+        <form onSubmit={handleSetup} className="space-y-4">
+          <label className="block space-y-1 text-xs">
+            <span className="font-medium text-[var(--ink-secondary)]">Логин</span>
+            <input
+              type="text"
+              required
+              minLength={3}
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-sm"
+            />
+          </label>
+          <label className="block space-y-1 text-xs">
+            <span className="font-medium text-[var(--ink-secondary)]">Имя в профиле</span>
+            <input
+              type="text"
+              value={displayName}
+              onChange={(e) => setDisplayName(e.target.value)}
+              className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-sm"
+            />
+          </label>
+          <label className="block space-y-1 text-xs">
+            <span className="font-medium text-[var(--ink-secondary)]">Email</span>
+            <input
+              type="email"
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-sm"
+            />
+          </label>
+          <label className="block space-y-1 text-xs">
+            <span className="font-medium text-[var(--ink-secondary)]">Пароль (минимум 8 символов)</span>
+            <input
+              type="password"
+              required
+              minLength={8}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-sm"
+            />
+          </label>
+
+          {error && <p className="text-xs text-[var(--accent)]">{error}</p>}
+
+          <button
+            type="submit"
+            disabled={busy}
+            className="btn-press w-full rounded-xl bg-[var(--accent)] py-2.5 text-sm font-medium text-white disabled:opacity-50 cursor-pointer"
+          >
+            {busy ? 'Создаём…' : 'Создать администратора'}
+          </button>
+        </form>
       </div>
     </div>
   );

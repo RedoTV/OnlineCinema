@@ -58,7 +58,8 @@ public sealed record TitleSummaryDto(
     List<string> Genres,
     List<string> Countries,
     bool HasLocalVideo,
-    bool IsFeatured);
+    bool IsFeatured,
+    string? MyStatus = null);
 
 public sealed record CreditDto(
     int PersonId,
@@ -140,7 +141,18 @@ public sealed record PagedResponse<T>(
     List<T> Items,
     int Total,
     int Page,
-    int PageSize);
+    int PageSize,
+    bool HasMore = false);
+
+public sealed record SuggestResponseItem(
+    int? LocalId,
+    int TmdbId,
+    string Kind,
+    string TitleRu,
+    string? TitleOriginal,
+    int? Year,
+    string? PosterUrl,
+    decimal? Rating);
 
 public sealed record LiveSearchResponse(
     List<TitleSummaryDto> Local,
@@ -191,3 +203,47 @@ public sealed record UserLibraryItemDto(
     int? MyRating,
     DateTimeOffset UpdatedAt,
     TitleSummaryDto Title);
+
+public sealed record ArticleSummaryDto(
+    int Id,
+    string Slug,
+    string Title,
+    string Summary,
+    string Category,
+    string? CoverUrl,
+    string AuthorName,
+    DateTimeOffset PublishedAt,
+    List<TitleSummaryDto> LinkedTitles);
+
+public sealed record ArticleDetailDto(
+    int Id,
+    string Slug,
+    string Title,
+    string Summary,
+    string ContentHtml,
+    string Category,
+    string? CoverUrl,
+    string AuthorName,
+    bool IsPublished,
+    DateTimeOffset PublishedAt,
+    List<TitleSummaryDto> LinkedTitles);
+
+public sealed record SelectionParticipantDto(
+    int Id,
+    int? UserId,
+    string DisplayName,
+    List<string> PreferredGenres,
+    List<string> ExcludedGenres,
+    bool IncludeWatchHistory);
+
+public sealed record SelectionRoomDto(
+    int Id,
+    string Code,
+    string Name,
+    string? Mood,
+    string? Kind,
+    int? MaxRuntimeMinutes,
+    decimal? MinRating,
+    bool ExcludeWatched,
+    DateTimeOffset CreatedAt,
+    List<SelectionParticipantDto> Participants);

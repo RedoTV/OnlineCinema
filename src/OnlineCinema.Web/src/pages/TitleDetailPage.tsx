@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -12,9 +12,11 @@ import {
   WarningCircle,
   FilmSlate,
 } from '@phosphor-icons/react';
+import { toast } from 'sonner';
 import { cinemaApi, extractErrorMessage } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { VideoPlayer } from '../components/VideoPlayer';
+import { TitleCard } from '../components/TitleCard';
 import type { CommentItem, LibraryStatus, OnlineChoice } from '../types/cinema';
 
 const STATUS_OPTIONS: { value: LibraryStatus; label: string }[] = [
@@ -34,21 +36,24 @@ export function TitleDetailPage() {
   const [selectedSeasonNum, setSelectedSeasonNum] = useState<number | null>(null);
   const [selectedEpisodeId, setSelectedEpisodeId] = useState<number | null>(null);
 
-  // Online playback state
   const [onlineLoading, setOnlineLoading] = useState(false);
   const [onlineError, setOnlineError] = useState<string | null>(null);
   const [onlineChoices, setOnlineChoices] = useState<OnlineChoice[]>([]);
   const [activeStream, setActiveStream] = useState<{ src: string; isHls: boolean; label: string } | null>(null);
 
-  // Comments state
   const [commentBody, setCommentBody] = useState('');
   const [commentSpoiler, setCommentSpoiler] = useState(false);
   const [replyTo, setReplyTo] = useState<number | null>(null);
-  const [actionMsg, setActionMsg] = useState<string | null>(null);
 
   const titleQuery = useQuery({
     queryKey: ['title-detail', titleId],
     queryFn: () => cinemaApi.getTitle(titleId),
+    enabled: Number.isFinite(titleId) && titleId > 0,
+  });
+
+  const similarQuery = useQuery({
+    queryKey: ['title-similar', titleId],
+    queryFn: () => cinemaApi.getSimilar(titleId),
     enabled: Number.isFinite(titleId) && titleId > 0,
   });
 
@@ -59,6 +64,19 @@ export function TitleDetailPage() {
   });
 
   const title = titleQuery.data;
+  const activeSeason = title?.seasons.find((s) => s.seasonNumber === selectedSeasonNum) ?? title?.seasons[0] ?? null;
+  const activeEpisode = activeSeason?.episodes.find((e) => e.id === selectedEpisodeId) ?? activeSeason?.episodes[0] ?? null;
+
+  const skipMarkersQuery = useQuery({
+    queryKey: ['title-skip', titleId, activeSeason?.seasonNumber ?? null, activeEpisode?.episodeNumber ?? null],
+    queryFn: () =>
+      cinemaApi.getSkipMarkers(
+        titleId,
+        title?.kind === 'series' ? activeSeason?.seasonNumber : undefined,
+        title?.kind === 'series' ? activeEpisode?.episodeNumber : undefined,
+      ),
+    enabled: Boolean(title),
+  });
 
   useEffect(() => {
     if (!titleId || !Number.isFinite(titleId)) return;
@@ -72,28 +90,27 @@ export function TitleDetailPage() {
         ? 'trailer'
         : 'online';
   const playerMode = userPlayerMode ?? defaultPlayerMode;
-  const setPlayerMode = setUserPlayerMode;
 
   const statusMutation = useMutation({
     mutationFn: (nextStatus: LibraryStatus | null) =>
       nextStatus ? cinemaApi.setStatus(titleId, nextStatus) : cinemaApi.removeStatus(titleId),
-    onSuccess: () => {
+    onSuccess: (res) => {
       void queryClient.invalidateQueries({ queryKey: ['title-detail', titleId] });
-      void queryClient.invalidateQueries({ queryKey: ['user-library'] });
-      setActionMsg(null);
+      void queryClient.invalidateQueries({ queryKey: ['user-library-full'] });
+      toast.success(res?.status ? 'Статус в библиотеке обновлён' : 'Убрано из библиотеки');
     },
-    onError: (e) => setActionMsg(extractErrorMessage(e)),
+    onError: (e) => toast.error(extractErrorMessage(e)),
   });
 
   const ratingMutation = useMutation({
     mutationFn: (score: number | null) =>
       score ? cinemaApi.setRating(titleId, score) : cinemaApi.removeRating(titleId),
-    onSuccess: () => {
+    onSuccess: (res) => {
       void queryClient.invalidateQueries({ queryKey: ['title-detail', titleId] });
-      void queryClient.invalidateQueries({ queryKey: ['user-library'] });
-      setActionMsg(null);
+      void queryClient.invalidateQueries({ queryKey: ['user-library-full'] });
+      toast.success(res.myRating ? `Оценка ${res.myRating}/10 сохранена` : 'Оценка удалена');
     },
-    onError: (e) => setActionMsg(extractErrorMessage(e)),
+    onError: (e) => toast.error(extractErrorMessage(e)),
   });
 
   const commentMutation = useMutation({
@@ -108,8 +125,38 @@ export function TitleDetailPage() {
       setCommentSpoiler(false);
       setReplyTo(null);
       void queryClient.invalidateQueries({ queryKey: ['title-comments', titleId] });
+      toast.success('Отзыв опубликован');
     },
+    onError: (e) => toast.error(extractErrorMessage(e)),
   });
+
+  const handleProgress = useCallback(
+    (pos: number, dur: number) => {
+      if (!user || !title) return;
+      void cinemaApi.saveProgress({
+        titleId: title.id,
+        episodeId: title.kind === 'series' ? activeEpisode?.id ?? null : null,
+        positionSeconds: pos,
+        durationSeconds: dur,
+      });
+    },
+    [user, title, activeEpisode?.id],
+  );
+
+  const handleNextEpisode = useCallback(() => {
+    if (!title || !activeSeason || !activeEpisode) return;
+    const epIdx = activeSeason.episodes.findIndex((e) => e.id === activeEpisode.id);
+    if (epIdx >= 0 && epIdx + 1 < activeSeason.episodes.length) {
+      setSelectedEpisodeId(activeSeason.episodes[epIdx + 1].id);
+      return;
+    }
+    const seasonIdx = title.seasons.findIndex((s) => s.id === activeSeason.id);
+    if (seasonIdx >= 0 && seasonIdx + 1 < title.seasons.length) {
+      const nextSeason = title.seasons[seasonIdx + 1];
+      setSelectedSeasonNum(nextSeason.seasonNumber);
+      setSelectedEpisodeId(nextSeason.episodes[0]?.id ?? null);
+    }
+  }, [title, activeSeason, activeEpisode]);
 
   async function loadOnlineSources(fresh = false) {
     setOnlineLoading(true);
@@ -189,15 +236,17 @@ export function TitleDetailPage() {
     );
   }
 
-  const activeSeason = title.seasons.find((s) => s.seasonNumber === selectedSeasonNum) ?? title.seasons[0] ?? null;
-  const activeEpisode = activeSeason?.episodes.find((e) => e.id === selectedEpisodeId) ?? activeSeason?.episodes[0] ?? null;
   const localVideoSrc =
     title.kind === 'series'
       ? activeEpisode?.customHlsUrl ?? activeEpisode?.customVideoUrl
       : title.customHlsUrl ?? title.customVideoUrl;
-  const localVideoIsHls = Boolean(
-    title.kind === 'series' ? activeEpisode?.customHlsUrl : title.customHlsUrl,
-  );
+  const localVideoIsHls = Boolean(title.kind === 'series' ? activeEpisode?.customHlsUrl : title.customHlsUrl);
+  const hasNextEp =
+    title.kind === 'series' &&
+    Boolean(activeSeason && activeEpisode && (
+      activeSeason.episodes.findIndex((e) => e.id === activeEpisode.id) + 1 < activeSeason.episodes.length ||
+      title.seasons.findIndex((s) => s.id === activeSeason.id) + 1 < title.seasons.length
+    ));
 
   return (
     <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8 pt-8 pb-16 space-y-12">
@@ -233,23 +282,15 @@ export function TitleDetailPage() {
               {title.titleRu}
             </h1>
 
-            {title.titleOriginal && (
-              <p className="text-sm text-[var(--ink-muted)]">{title.titleOriginal}</p>
-            )}
-
-            {title.tagline && (
-              <p className="text-sm italic text-[var(--ink-secondary)]">«{title.tagline}»</p>
-            )}
+            {title.titleOriginal && <p className="text-sm text-[var(--ink-muted)]">{title.titleOriginal}</p>}
+            {title.tagline && <p className="text-sm italic text-[var(--ink-secondary)]">«{title.tagline}»</p>}
           </div>
 
-          {/* Ratings Row */}
           <div className="flex flex-wrap items-center gap-6 py-3 border-y border-[var(--border-subtle)] tabular-nums">
             {title.kinopoiskRating && (
               <div>
                 <div className="text-[11px] uppercase tracking-wider text-[var(--ink-muted)]">Кинопоиск</div>
-                <div className="text-xl font-semibold text-[var(--rating-kp)]">
-                  {title.kinopoiskRating.toFixed(1)}
-                </div>
+                <div className="text-xl font-semibold text-[var(--rating-kp)]">{title.kinopoiskRating.toFixed(1)}</div>
               </div>
             )}
             {title.imdbRating && (
@@ -273,31 +314,25 @@ export function TitleDetailPage() {
             </div>
           </div>
 
-          {/* Genres & Countries */}
           <div className="flex flex-wrap gap-2">
             {title.genres.map((g) => (
               <Link
                 key={g}
                 to={`/catalog?genre=${encodeURIComponent(g)}`}
-                className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 text-xs capitalize text-[var(--ink-secondary)] hover:border-[var(--border-strong)]"
+                className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 text-xs text-[var(--ink-secondary)] hover:border-[var(--border-strong)]"
               >
                 {g}
               </Link>
             ))}
             {title.countries.map((c) => (
-              <span
-                key={c}
-                className="rounded-lg bg-[var(--bg-subtle)] px-2.5 py-1 text-xs text-[var(--ink-muted)]"
-              >
+              <span key={c} className="rounded-lg bg-[var(--bg-subtle)] px-2.5 py-1 text-xs text-[var(--ink-muted)]">
                 {c}
               </span>
             ))}
           </div>
 
           {title.description && (
-            <p className="text-[15px] leading-relaxed text-[var(--ink-secondary)] max-w-[70ch]">
-              {title.description}
-            </p>
+            <p className="text-[15px] leading-relaxed text-[var(--ink-secondary)] max-w-[70ch]">{title.description}</p>
           )}
 
           {/* User Actions */}
@@ -320,7 +355,13 @@ export function TitleDetailPage() {
                             : 'bg-[var(--bg-canvas)] text-[var(--ink-secondary)] border-[var(--border-subtle)] hover:border-[var(--border-strong)]'
                         }`}
                       >
-                        {opt.value === 'Favorite' ? <Heart size={13} weight={active ? 'fill' : 'regular'} /> : active ? <Check size={13} /> : <BookmarkSimple size={13} />}
+                        {opt.value === 'Favorite' ? (
+                          <Heart size={13} weight={active ? 'fill' : 'regular'} />
+                        ) : active ? (
+                          <Check size={13} />
+                        ) : (
+                          <BookmarkSimple size={13} />
+                        )}
                         {opt.label}
                       </button>
                     );
@@ -348,7 +389,6 @@ export function TitleDetailPage() {
                     );
                   })}
                 </div>
-                {actionMsg && <p className="text-xs text-[var(--accent)]">{actionMsg}</p>}
               </>
             ) : (
               <div className="flex items-center justify-between gap-4 text-sm">
@@ -367,14 +407,14 @@ export function TitleDetailPage() {
         </div>
       </section>
 
-      {/* Screening Room / Player */}
+      {/* Screening Room / Plyr */}
       <section className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="font-editorial text-2xl font-semibold">Кинозал и просмотр</h2>
           <div className="inline-flex rounded-xl bg-[var(--bg-subtle)] p-1 border border-[var(--border-subtle)]">
             <button
               type="button"
-              onClick={() => setPlayerMode('online')}
+              onClick={() => setUserPlayerMode('online')}
               className={`rounded-lg px-3 py-1.5 text-xs font-medium cursor-pointer ${
                 playerMode === 'online' ? 'bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-xs' : 'text-[var(--ink-secondary)]'
               }`}
@@ -383,7 +423,7 @@ export function TitleDetailPage() {
             </button>
             <button
               type="button"
-              onClick={() => setPlayerMode('local')}
+              onClick={() => setUserPlayerMode('local')}
               className={`rounded-lg px-3 py-1.5 text-xs font-medium cursor-pointer ${
                 playerMode === 'local' ? 'bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-xs' : 'text-[var(--ink-secondary)]'
               }`}
@@ -392,7 +432,7 @@ export function TitleDetailPage() {
             </button>
             <button
               type="button"
-              onClick={() => setPlayerMode('trailer')}
+              onClick={() => setUserPlayerMode('trailer')}
               className={`rounded-lg px-3 py-1.5 text-xs font-medium cursor-pointer ${
                 playerMode === 'trailer' ? 'bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-xs' : 'text-[var(--ink-secondary)]'
               }`}
@@ -403,22 +443,15 @@ export function TitleDetailPage() {
         </div>
 
         <div className="surface-card p-4 sm:p-6 space-y-4">
-          {playerMode === 'local' && (
-            localVideoSrc ? (
+          {playerMode === 'local' &&
+            (localVideoSrc ? (
               <VideoPlayer
                 src={localVideoSrc}
                 isHls={localVideoIsHls}
                 poster={title.backdropUrl ?? title.posterUrl}
-                onProgress={(pos, dur) => {
-                  if (user) {
-                    void cinemaApi.saveProgress({
-                      titleId: title.id,
-                      episodeId: title.kind === 'series' ? activeEpisode?.id ?? null : null,
-                      positionSeconds: pos,
-                      durationSeconds: dur,
-                    });
-                  }
-                }}
+                skipMarkers={skipMarkersQuery.data}
+                onNextEpisode={hasNextEp ? handleNextEpisode : null}
+                onProgress={handleProgress}
               />
             ) : (
               <div className="py-10 text-center text-sm text-[var(--ink-secondary)] space-y-2">
@@ -434,11 +467,10 @@ export function TitleDetailPage() {
                   </a>
                 )}
               </div>
-            )
-          )}
+            ))}
 
-          {playerMode === 'trailer' && (
-            title.trailerYoutubeId ? (
+          {playerMode === 'trailer' &&
+            (title.trailerYoutubeId ? (
               <div className="overflow-hidden rounded-xl bg-[var(--cinema-stage)] aspect-video">
                 <iframe
                   title={`Трейлер ${title.titleRu}`}
@@ -452,8 +484,7 @@ export function TitleDetailPage() {
               <div className="py-10 text-center text-sm text-[var(--ink-secondary)]">
                 Трейлер для этого тайтла не найден в Kino API.
               </div>
-            )
-          )}
+            ))}
 
           {playerMode === 'online' && (
             <div className="space-y-4">
@@ -473,9 +504,7 @@ export function TitleDetailPage() {
               )}
 
               {onlineLoading && (
-                <div className="py-8 text-center text-sm text-[var(--ink-secondary)]">
-                  Ищем доступные потоки и озвучки…
-                </div>
+                <div className="py-8 text-center text-sm text-[var(--ink-secondary)]">Ищем доступные потоки и озвучки…</div>
               )}
 
               {onlineError && (
@@ -500,16 +529,9 @@ export function TitleDetailPage() {
                     src={activeStream.src}
                     isHls={activeStream.isHls}
                     poster={title.backdropUrl ?? title.posterUrl}
-                    onProgress={(pos, dur) => {
-                      if (user) {
-                        void cinemaApi.saveProgress({
-                          titleId: title.id,
-                          episodeId: title.kind === 'series' ? activeEpisode?.id ?? null : null,
-                          positionSeconds: pos,
-                          durationSeconds: dur,
-                        });
-                      }
-                    }}
+                    skipMarkers={skipMarkersQuery.data}
+                    onNextEpisode={hasNextEp ? handleNextEpisode : null}
+                    onProgress={handleProgress}
                   />
                 </div>
               )}
@@ -590,14 +612,10 @@ export function TitleDetailPage() {
                       </div>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
-                          <span className="tabular-nums text-xs font-semibold text-[var(--ink-muted)]">
-                            {ep.episodeNumber}.
-                          </span>
+                          <span className="tabular-nums text-xs font-semibold text-[var(--ink-muted)]">{ep.episodeNumber}.</span>
                           <span className="truncate text-sm font-medium text-[var(--ink-primary)]">{ep.name}</span>
                         </div>
-                        {ep.overview && (
-                          <p className="mt-1 line-clamp-2 text-xs text-[var(--ink-secondary)]">{ep.overview}</p>
-                        )}
+                        {ep.overview && <p className="mt-1 line-clamp-2 text-xs text-[var(--ink-secondary)]">{ep.overview}</p>}
                       </div>
                       <div className="shrink-0 text-right text-xs text-[var(--ink-muted)] tabular-nums space-y-1">
                         {ep.runtimeMinutes && <div>{ep.runtimeMinutes} мин</div>}
@@ -649,6 +667,21 @@ export function TitleDetailPage() {
         </section>
       )}
 
+      {/* Similar Titles */}
+      {similarQuery.data && similarQuery.data.length > 0 && (
+        <section className="space-y-4">
+          <h2 className="font-editorial text-2xl font-semibold">Похожие и рекомендации</h2>
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-x-4 gap-y-6">
+            {similarQuery.data.slice(0, 6).map((item, idx) => (
+              <TitleCard
+                key={`sim-${item.localId ?? item.tmdbId ?? item.kinopoiskId ?? idx}`}
+                item={item}
+              />
+            ))}
+          </div>
+        </section>
+      )}
+
       {/* Reviews & Comments */}
       <section className="space-y-5">
         <h2 className="font-editorial text-2xl font-semibold">Отзывы и обсуждение</h2>
@@ -678,11 +711,7 @@ export function TitleDetailPage() {
             />
             <div className="flex flex-wrap items-center justify-between gap-3">
               <label className="inline-flex items-center gap-2 text-xs text-[var(--ink-secondary)] cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={commentSpoiler}
-                  onChange={(e) => setCommentSpoiler(e.target.checked)}
-                />
+                <input type="checkbox" checked={commentSpoiler} onChange={(e) => setCommentSpoiler(e.target.checked)} />
                 Содержит спойлеры
               </label>
               <button
@@ -747,6 +776,7 @@ function CommentCard({
 
   async function removeComment() {
     await cinemaApi.deleteComment(comment.id);
+    toast('Комментарий удалён');
     onRefresh();
   }
 

@@ -1,5 +1,7 @@
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MotionConfig } from 'motion/react';
+import { Toaster } from 'sonner';
 import { AuthProvider } from './context/AuthProvider';
 import { Navbar } from './components/Navbar';
 import { Footer } from './components/Footer';
@@ -9,10 +11,14 @@ import { CollectionsPage } from './pages/CollectionsPage';
 import { TitleDetailPage } from './pages/TitleDetailPage';
 import { PersonPage } from './pages/PersonPage';
 import { TonightPage } from './pages/TonightPage';
+import { TonightRoomPage } from './pages/TonightRoomPage';
+import { LibraryPage } from './pages/LibraryPage';
 import { ProfilePage } from './pages/ProfilePage';
+import { NewsPage } from './pages/NewsPage';
+import { ArticlePage } from './pages/ArticlePage';
 import { AnalyticsPage } from './pages/AnalyticsPage';
 import { AdminPage } from './pages/AdminPage';
-import { LoginPage, RegisterPage } from './pages/AuthPages';
+import { LoginPage, RegisterPage, SetupPage } from './pages/AuthPages';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -27,29 +33,37 @@ const queryClient = new QueryClient({
 export function App() {
   return (
     <QueryClientProvider client={queryClient}>
-      <AuthProvider>
-        <BrowserRouter>
-          <div className="flex min-h-screen flex-col bg-[var(--bg-canvas)] text-[var(--ink-primary)]">
-            <Navbar />
-            <main className="flex-1">
-              <Routes>
-                <Route path="/" element={<HomePage />} />
-                <Route path="/catalog" element={<CatalogPage />} />
-                <Route path="/collections" element={<CollectionsPage />} />
-                <Route path="/title/:id" element={<TitleDetailPage />} />
-                <Route path="/person/:id" element={<PersonPage />} />
-                <Route path="/tonight" element={<TonightPage />} />
-                <Route path="/profile" element={<ProfilePage />} />
-                <Route path="/analytics" element={<AnalyticsPage />} />
-                <Route path="/admin" element={<AdminPage />} />
-                <Route path="/login" element={<LoginPage />} />
-                <Route path="/register" element={<RegisterPage />} />
-              </Routes>
-            </main>
-            <Footer />
-          </div>
-        </BrowserRouter>
-      </AuthProvider>
+      <MotionConfig reducedMotion="user">
+        <AuthProvider>
+          <BrowserRouter>
+            <div className="flex min-h-screen flex-col bg-[var(--bg-canvas)] text-[var(--ink-primary)]">
+              <Navbar />
+              <main className="flex-1">
+                <Routes>
+                  <Route path="/" element={<HomePage />} />
+                  <Route path="/catalog" element={<CatalogPage />} />
+                  <Route path="/collections" element={<CollectionsPage />} />
+                  <Route path="/title/:id" element={<TitleDetailPage />} />
+                  <Route path="/person/:id" element={<PersonPage />} />
+                  <Route path="/tonight" element={<TonightPage />} />
+                  <Route path="/tonight/room/:code" element={<TonightRoomPage />} />
+                  <Route path="/library" element={<LibraryPage />} />
+                  <Route path="/profile" element={<ProfilePage />} />
+                  <Route path="/news" element={<NewsPage />} />
+                  <Route path="/news/:slug" element={<ArticlePage />} />
+                  <Route path="/analytics" element={<AnalyticsPage />} />
+                  <Route path="/admin" element={<AdminPage />} />
+                  <Route path="/login" element={<LoginPage />} />
+                  <Route path="/register" element={<RegisterPage />} />
+                  <Route path="/setup" element={<SetupPage />} />
+                </Routes>
+              </main>
+              <Footer />
+            </div>
+            <Toaster position="bottom-right" richColors />
+          </BrowserRouter>
+        </AuthProvider>
+      </MotionConfig>
     </QueryClientProvider>
   );
 }

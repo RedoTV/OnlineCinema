@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using OnlineCinema.Api.Features;
 using OnlineCinema.Api.Infrastructure.Persistence;
@@ -38,11 +39,48 @@ public sealed class HealthController(CinemaDbContext db) : ControllerBase
 public sealed record RegisterRequest(string Username, string Email, string Password, string? DisplayName);
 public sealed record LoginRequest(string Login, string Password);
 public sealed record UpdateProfileRequest(string DisplayName);
+public sealed record SetupAdminRequest(string Username, string Email, string Password, string? DisplayName);
 
 [ApiController, Route("api/auth")]
 public sealed class AuthController(CinemaDbContext db, JwtTokenService jwt) : ControllerBase
 {
-    [HttpPost("register")]
+    [HttpGet("setup-status")]
+    public async Task<IActionResult> SetupStatus(CancellationToken ct)
+    {
+        var hasAdmin = await db.Users.AnyAsync(u => u.Role == UserRole.Admin, ct);
+        return Ok(new { needsSetup = !hasAdmin });
+    }
+
+    [EnableRateLimiting("auth"), HttpPost("setup")]
+    public async Task<ActionResult<AuthResponseDto>> SetupInitialAdmin([FromBody] SetupAdminRequest req, CancellationToken ct)
+    {
+        if (await db.Users.AnyAsync(u => u.Role == UserRole.Admin, ct))
+            return StatusCode(403, new { message = "Первичная настройка уже выполнена." });
+
+        var username = req.Username.Trim();
+        var email = req.Email.Trim().ToLowerInvariant();
+        if (username.Length < 3 || string.IsNullOrWhiteSpace(email) || req.Password.Length < 8)
+            return BadRequest(new { message = "Логин от 3 символов, корректный email и пароль не менее 8 символов." });
+
+        if (await db.Users.AnyAsync(u => u.Username.ToLower() == username.ToLower() || u.Email == email, ct))
+            return Conflict(new { message = "Пользователь с таким логином или email уже существует." });
+
+        var admin = new User
+        {
+            Username = username,
+            Email = email,
+            DisplayName = string.IsNullOrWhiteSpace(req.DisplayName) ? username : req.DisplayName.Trim(),
+            PasswordHash = PasswordHasher.Hash(req.Password),
+            Role = UserRole.Admin
+        };
+        db.Users.Add(admin);
+        await db.SaveChangesAsync(ct);
+
+        var token = jwt.CreateToken(admin);
+        return Ok(new AuthResponseDto(token, new AuthUserDto(admin.Id, admin.Username, admin.Email, admin.DisplayName, admin.Role.ToString())));
+    }
+
+    [EnableRateLimiting("auth"), HttpPost("register")]
     public async Task<ActionResult<AuthResponseDto>> Register([FromBody] RegisterRequest req, CancellationToken ct)
     {
         var username = req.Username.Trim();
@@ -68,7 +106,7 @@ public sealed class AuthController(CinemaDbContext db, JwtTokenService jwt) : Co
         return Ok(new AuthResponseDto(token, new AuthUserDto(user.Id, user.Username, user.Email, user.DisplayName, user.Role.ToString())));
     }
 
-    [HttpPost("login")]
+    [EnableRateLimiting("auth"), HttpPost("login")]
     public async Task<ActionResult<AuthResponseDto>> Login([FromBody] LoginRequest req, CancellationToken ct)
     {
         var login = req.Login.Trim().ToLowerInvariant();

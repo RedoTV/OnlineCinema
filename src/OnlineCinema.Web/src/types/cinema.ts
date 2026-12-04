@@ -39,6 +39,7 @@ export interface TitleSummary {
   countries: string[];
   hasLocalVideo: boolean;
   isFeatured: boolean;
+  myStatus?: LibraryStatus | null;
 }
 
 export interface CreditItem {
@@ -126,6 +127,18 @@ export interface PagedResponse<T> {
   total: number;
   page: number;
   pageSize: number;
+  hasMore: boolean;
+}
+
+export interface SuggestItem {
+  localId: number | null;
+  tmdbId: number;
+  kind: TitleKind;
+  titleRu: string;
+  titleOriginal: string | null;
+  year: number | null;
+  posterUrl: string | null;
+  rating: number | null;
 }
 
 export interface LiveSearchResponse {
@@ -183,6 +196,17 @@ export interface UserLibraryItem {
   title: TitleSummary;
 }
 
+export interface LibraryStats {
+  totalItems: number;
+  watchingCount: number;
+  plannedCount: number;
+  completedCount: number;
+  favoriteCount: number;
+  ratedCount: number;
+  avgRating: number;
+  estimatedHoursWatched: number;
+}
+
 export interface TonightParticipant {
   name: string;
   preferredGenres: string[];
@@ -193,6 +217,28 @@ export interface TonightCandidate {
   title: TitleSummary;
   matchScore: number;
   reasons: string[];
+}
+
+export interface SelectionParticipant {
+  id: number;
+  userId: number | null;
+  displayName: string;
+  preferredGenres: string[];
+  excludedGenres: string[];
+  includeWatchHistory: boolean;
+}
+
+export interface SelectionRoom {
+  id: number;
+  code: string;
+  name: string;
+  mood: string | null;
+  kind: string | null;
+  maxRuntimeMinutes: number | null;
+  minRating: number | null;
+  excludeWatched: boolean;
+  createdAt: string;
+  participants: SelectionParticipant[];
 }
 
 export interface OnlineChoice {
@@ -207,4 +253,31 @@ export interface OnlineChoice {
 export interface OnlineMenu {
   kind: string;
   items: OnlineChoice[];
+}
+
+export interface SkipMarkers {
+  available: boolean;
+  introStart?: number | null;
+  introEnd?: number | null;
+  recapStart?: number | null;
+  recapEnd?: number | null;
+  creditsStart?: number | null;
+  creditsEnd?: number | null;
+}
+
+export interface ArticleSummary {
+  id: number;
+  slug: string;
+  title: string;
+  summary: string;
+  category: string;
+  coverUrl: string | null;
+  authorName: string;
+  publishedAt: string;
+  linkedTitles: TitleSummary[];
+}
+
+export interface ArticleDetail extends ArticleSummary {
+  contentHtml: string;
+  isPublished: boolean;
 }

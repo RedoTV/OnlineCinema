@@ -7,16 +7,15 @@ export function Footer() {
         <div className="flex items-center gap-3">
           <span className="font-editorial text-sm font-semibold text-[var(--ink-primary)]">Кинотека</span>
           <span>·</span>
-          <span>Каталог на базе Kino API + PostgreSQL</span>
+          <span>Гибридный каталог фильмов, сериалов и аниме</span>
         </div>
         <div className="flex flex-wrap items-center gap-5">
           <Link to="/catalog" className="hover:text-[var(--ink-primary)]">Каталог</Link>
           <Link to="/collections" className="hover:text-[var(--ink-primary)]">Подборки</Link>
+          <Link to="/news" className="hover:text-[var(--ink-primary)]">Журнал</Link>
           <Link to="/tonight" className="hover:text-[var(--ink-primary)]">Кино на вечер</Link>
+          <Link to="/library" className="hover:text-[var(--ink-primary)]">Медиатека</Link>
           <Link to="/analytics" className="hover:text-[var(--ink-primary)]">Аналитика</Link>
-          <a href="/scalar/v1" target="_blank" rel="noreferrer" className="hover:text-[var(--ink-primary)]">
-            API Docs
-          </a>
         </div>
       </div>
     </footer>

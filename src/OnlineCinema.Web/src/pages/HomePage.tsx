@@ -14,6 +14,12 @@ export function HomePage() {
     queryFn: () => cinemaApi.getFeaturedHome(),
   });
 
+  const personalizedQuery = useQuery({
+    queryKey: ['home-personalized'],
+    queryFn: () => cinemaApi.getPersonalized(),
+    enabled: Boolean(user),
+  });
+
   const topMoviesQuery = useQuery({
     queryKey: ['collection', 'top250-movies', 1],
     queryFn: () => cinemaApi.getCollection('top250-movies', 1, 12),
@@ -24,6 +30,11 @@ export function HomePage() {
     queryFn: () => cinemaApi.getCollection('popular-tv', 1, 12),
   });
 
+  const articlesQuery = useQuery({
+    queryKey: ['home-articles'],
+    queryFn: () => cinemaApi.getArticles({ page: 1, pageSize: 3 }),
+  });
+
   const continueQuery = useQuery({
     queryKey: ['continue-watching'],
     queryFn: () => cinemaApi.getContinueWatching(),
@@ -32,7 +43,9 @@ export function HomePage() {
 
   const spotlight = homeQuery.data?.spotlight ?? topMoviesQuery.data?.items[0] ?? null;
   const catalogItems = homeQuery.data?.catalog ?? [];
+  const personalizedItems = personalizedQuery.data ?? [];
   const continueItems = continueQuery.data ?? [];
+  const articles = articlesQuery.data?.items ?? [];
 
   return (
     <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 pt-8 pb-12 space-y-14">
@@ -53,7 +66,7 @@ export function HomePage() {
           <div className="surface-card p-8 text-center space-y-3">
             <h1 className="font-editorial text-3xl font-semibold">Добро пожаловать в Кинотеку</h1>
             <p className="text-sm text-[var(--ink-secondary)] max-w-xl mx-auto">
-              Каталог синхронизируется с Kino API или ожидает ручного наполнения в админ-панели.
+              Каталог синхронизируется с Kino API или ожидает наполнения в админ-панели.
             </p>
             <div className="pt-2 flex justify-center gap-3">
               <Link
@@ -78,8 +91,8 @@ export function HomePage() {
         <section className="space-y-4">
           <div className="flex items-baseline justify-between">
             <h2 className="font-editorial text-2xl font-semibold">Продолжить просмотр</h2>
-            <Link to="/profile" className="text-sm font-medium text-[var(--accent)] hover:underline">
-              История в профиле
+            <Link to="/library" className="text-sm font-medium text-[var(--accent)] hover:underline">
+              Вся медиатека
             </Link>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -113,17 +126,27 @@ export function HomePage() {
         </section>
       )}
 
-      {/* Local Catalog Shelf */}
+      {/* Personalized */}
+      {user && personalizedItems.length > 0 && (
+        <ShelfSection
+          title="Подобрано для вас"
+          subtitle="На основе ваших любимых жанров и высоких оценок"
+          to="/library"
+          items={personalizedItems.slice(0, 6)}
+        />
+      )}
+
+      {/* Catalog Shelf */}
       {catalogItems.length > 0 && (
         <ShelfSection
           title="В нашем каталоге"
-          subtitle="Материалы из PostgreSQL: импортированные из Kino API и добавленные редакцией"
+          subtitle="Популярное кино и сериалы из базы PostgreSQL и редакции"
           to="/catalog"
           items={catalogItems.slice(0, 12)}
         />
       )}
 
-      {/* KinoAPI Top 250 Movies */}
+      {/* Top 250 Movies */}
       {topMoviesQuery.data && topMoviesQuery.data.items.length > 0 && (
         <ShelfSection
           title="Топ-250 фильмов"
@@ -133,13 +156,13 @@ export function HomePage() {
         />
       )}
 
-      {/* Tonight Editorial Callout */}
+      {/* Tonight Callout */}
       <section className="surface-card flex flex-col md:flex-row items-start md:items-center justify-between gap-6 p-6 sm:p-8 bg-[var(--bg-surface)]">
         <div className="space-y-2 max-w-2xl">
           <h2 className="font-editorial text-2xl sm:text-3xl font-semibold">Не знаете, что посмотреть вечером?</h2>
           <p className="text-[15px] text-[var(--ink-secondary)] leading-relaxed">
-            Укажите настроение, длительность и пожелания компании до пяти человек — алгоритм подберёт фильмы и сериалы
-            с прозрачным объяснением каждого совпадения.
+            Создайте совместную комнату с ссылкой для друзей или выберите настроение в пару кликов — алгоритм найдёт
+            компромисс до пяти участников с понятным объяснением.
           </p>
         </div>
         <Link
@@ -151,7 +174,7 @@ export function HomePage() {
         </Link>
       </section>
 
-      {/* KinoAPI Popular Series */}
+      {/* Popular TV */}
       {popularTvQuery.data && popularTvQuery.data.items.length > 0 && (
         <ShelfSection
           title="Популярные сериалы"
@@ -159,6 +182,43 @@ export function HomePage() {
           to="/collections?tab=popular-tv"
           items={popularTvQuery.data.items.slice(0, 12)}
         />
+      )}
+
+      {/* Editorial Journal */}
+      {articles.length > 0 && (
+        <section className="space-y-5">
+          <div className="flex items-end justify-between gap-4">
+            <div>
+              <h2 className="font-editorial text-2xl font-semibold text-[var(--ink-primary)]">Журнал Кинотеки</h2>
+              <p className="mt-0.5 text-sm text-[var(--ink-muted)]">Статьи, рецензии и тематические гиды</p>
+            </div>
+            <Link to="/news" className="inline-flex items-center gap-1 text-sm font-medium text-[var(--accent)] hover:underline">
+              Все материалы <ArrowRight size={14} />
+            </Link>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+            {articles.map((a) => (
+              <Link
+                key={a.id}
+                to={`/news/${a.slug}`}
+                className="surface-card overflow-hidden flex flex-col hover:border-[var(--border-strong)] transition-colors"
+              >
+                {a.coverUrl && (
+                  <div className="aspect-[16/9] bg-[var(--bg-subtle)] overflow-hidden">
+                    <img src={a.coverUrl} alt={a.title} className="h-full w-full object-cover" />
+                  </div>
+                )}
+                <div className="p-4 space-y-2 flex-1">
+                  <div className="text-[11px] font-medium uppercase tracking-wider text-[var(--accent)]">
+                    {a.category}
+                  </div>
+                  <h3 className="font-editorial text-lg font-semibold leading-snug">{a.title}</h3>
+                  {a.summary && <p className="text-xs text-[var(--ink-secondary)] line-clamp-2">{a.summary}</p>}
+                </div>
+              </Link>
+            ))}
+          </div>
+        </section>
       )}
     </div>
   );
@@ -184,7 +244,7 @@ function SpotlightHero({ item }: { item: TitleSummary }) {
                 </>
               )}
               {item.genres.slice(0, 3).map((g) => (
-                <span key={g} className="capitalize text-[var(--ink-muted)]">
+                <span key={g} className="text-[var(--ink-muted)]">
                   · {g}
                 </span>
               ))}
@@ -194,9 +254,7 @@ function SpotlightHero({ item }: { item: TitleSummary }) {
               {item.titleRu}
             </h1>
 
-            {item.titleOriginal && (
-              <p className="text-sm text-[var(--ink-muted)]">{item.titleOriginal}</p>
-            )}
+            {item.titleOriginal && <p className="text-sm text-[var(--ink-muted)]">{item.titleOriginal}</p>}
 
             {item.shortDescription && (
               <p className="text-[16px] leading-relaxed text-[var(--ink-secondary)] max-w-[62ch]">
@@ -248,11 +306,7 @@ function SpotlightHero({ item }: { item: TitleSummary }) {
 
         <div className="lg:col-span-5 relative min-h-[280px] lg:min-h-[420px] bg-[var(--bg-subtle)] border-t lg:border-t-0 lg:border-l border-[var(--border-subtle)]">
           {item.backdropUrl || item.posterUrl ? (
-            <img
-              src={item.backdropUrl ?? item.posterUrl ?? ''}
-              alt={item.titleRu}
-              className="h-full w-full object-cover"
-            />
+            <img src={item.backdropUrl ?? item.posterUrl ?? ''} alt={item.titleRu} className="h-full w-full object-cover" />
           ) : null}
         </div>
       </div>
@@ -278,10 +332,7 @@ function ShelfSection({
           <h2 className="font-editorial text-2xl font-semibold text-[var(--ink-primary)]">{title}</h2>
           <p className="mt-0.5 text-sm text-[var(--ink-muted)]">{subtitle}</p>
         </div>
-        <Link
-          to={to}
-          className="inline-flex shrink-0 items-center gap-1 text-sm font-medium text-[var(--accent)] hover:underline"
-        >
+        <Link to={to} className="inline-flex shrink-0 items-center gap-1 text-sm font-medium text-[var(--accent)] hover:underline">
           Все <ArrowRight size={14} />
         </Link>
       </div>

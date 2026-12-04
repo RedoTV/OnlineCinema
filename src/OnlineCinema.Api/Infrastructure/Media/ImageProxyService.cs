@@ -20,6 +20,14 @@ public sealed class ImageProxyService(
         "i.ytimg.com"
     };
 
+    private static readonly string[] AllowedHostSuffixes =
+    [
+        ".cdn.yandex.net",
+        ".mds.yandex.net",
+        ".kp.yandex.net",
+        ".tmdb.org"
+    ];
+
     private static readonly HashSet<string> AllowedContentTypes = new(StringComparer.OrdinalIgnoreCase)
     {
         "image/jpeg",
@@ -39,7 +47,9 @@ public sealed class ImageProxyService(
         if (!uri.Scheme.Equals("https", StringComparison.OrdinalIgnoreCase)) return false;
         if (!string.IsNullOrEmpty(uri.UserInfo)) return false;
         if (uri.Port is not (-1 or 443)) return false;
-        if (!AllowedHosts.Contains(uri.Host)) return false;
+        if (!AllowedHosts.Contains(uri.Host) &&
+            !AllowedHostSuffixes.Any(s => uri.Host.EndsWith(s, StringComparison.OrdinalIgnoreCase)))
+            return false;
         validated = uri;
         return true;
     }

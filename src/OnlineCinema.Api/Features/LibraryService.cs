@@ -6,47 +6,107 @@ namespace OnlineCinema.Api.Features;
 
 public sealed class LibraryService(CinemaDbContext db)
 {
-    public async Task<object> GetUserLibraryAsync(int userId, CancellationToken ct)
+    public async Task<object> GetUserLibraryAsync(
+        int userId,
+        string? statusFilter = null,
+        string? kindFilter = null,
+        string? q = null,
+        string? sort = null,
+        int page = 1,
+        int pageSize = 24,
+        CancellationToken ct = default)
     {
-        var entries = await db.UserLibraryEntries
+        page = Math.Max(1, page);
+        pageSize = Math.Clamp(pageSize, 1, 60);
+
+        var allEntries = await db.UserLibraryEntries
             .AsNoTracking()
             .Where(e => e.UserId == userId)
             .Include(e => e.Title).ThenInclude(t => t.TitleGenres).ThenInclude(tg => tg.Genre)
-            .OrderByDescending(e => e.UpdatedAt)
             .ToListAsync(ct);
 
-        var ratings = await db.UserRatings
+        var ratingsMap = await db.UserRatings
             .AsNoTracking()
             .Where(r => r.UserId == userId)
             .ToDictionaryAsync(r => r.TitleId, r => r.Score, ct);
-
-        var items = entries.Select(e => new UserLibraryItemDto(
-            e.TitleId,
-            e.Status.ToString(),
-            ratings.TryGetValue(e.TitleId, out var sc) ? sc : null,
-            e.UpdatedAt,
-            CatalogService.ToSummary(e.Title))).ToList();
 
         var ratedOnly = await db.UserRatings
             .AsNoTracking()
             .Where(r => r.UserId == userId)
             .Include(r => r.Title).ThenInclude(t => t.TitleGenres).ThenInclude(tg => tg.Genre)
             .OrderByDescending(r => r.UpdatedAt)
-            .Select(r => new
-            {
-                titleId = r.TitleId,
-                score = r.Score,
-                updatedAt = r.UpdatedAt,
-                title = CatalogService.ToSummary(r.Title)
-            })
             .ToListAsync(ct);
+
+        var completedMinutes = allEntries
+            .Where(e => e.Status == LibraryStatus.Completed)
+            .Sum(e => e.Title.RuntimeMinutes ?? (e.Title.Kind == TitleKind.Series ? 420 : 110));
+
+        var stats = new
+        {
+            totalItems = allEntries.Count,
+            watchingCount = allEntries.Count(e => e.Status == LibraryStatus.Watching),
+            plannedCount = allEntries.Count(e => e.Status == LibraryStatus.Planned),
+            completedCount = allEntries.Count(e => e.Status == LibraryStatus.Completed),
+            favoriteCount = allEntries.Count(e => e.Status == LibraryStatus.Favorite),
+            ratedCount = ratedOnly.Count,
+            avgRating = ratedOnly.Count > 0 ? Math.Round(ratedOnly.Average(r => r.Score), 1) : 0.0,
+            estimatedHoursWatched = Math.Round(completedMinutes / 60.0, 1)
+        };
+
+        IEnumerable<UserLibraryEntry> filtered = allEntries;
+        if (!string.IsNullOrWhiteSpace(statusFilter) && Enum.TryParse<LibraryStatus>(statusFilter, true, out var parsedStatus))
+            filtered = filtered.Where(e => e.Status == parsedStatus);
+
+        if (kindFilter?.Equals("movie", StringComparison.OrdinalIgnoreCase) == true)
+            filtered = filtered.Where(e => e.Title.Kind == TitleKind.Movie);
+        else if (kindFilter?.Equals("series", StringComparison.OrdinalIgnoreCase) == true)
+            filtered = filtered.Where(e => e.Title.Kind == TitleKind.Series);
+
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var term = q.Trim().ToLowerInvariant();
+            filtered = filtered.Where(e =>
+                e.Title.TitleRu.ToLowerInvariant().Contains(term) ||
+                (e.Title.TitleOriginal != null && e.Title.TitleOriginal.ToLowerInvariant().Contains(term)));
+        }
+
+        filtered = sort switch
+        {
+            "rating" => filtered.OrderByDescending(e => ratingsMap.TryGetValue(e.TitleId, out var r) ? r : (double)(e.Title.KinopoiskRating ?? 0m)),
+            "year" => filtered.OrderByDescending(e => e.Title.ReleaseYear ?? 0),
+            "title" => filtered.OrderBy(e => e.Title.TitleRu),
+            _ => filtered.OrderByDescending(e => e.UpdatedAt)
+        };
+
+        var filteredList = filtered.ToList();
+        var paged = filteredList.Skip((page - 1) * pageSize).Take(pageSize).ToList();
+
+        var items = paged.Select(e => new UserLibraryItemDto(
+            e.TitleId,
+            e.Status.ToString(),
+            ratingsMap.TryGetValue(e.TitleId, out var sc) ? sc : null,
+            e.UpdatedAt,
+            CatalogService.ToSummary(e.Title, e.Status.ToString()))).ToList();
+
+        var ratedDtos = ratedOnly.Select(r => new
+        {
+            titleId = r.TitleId,
+            score = r.Score,
+            updatedAt = r.UpdatedAt,
+            title = CatalogService.ToSummary(r.Title, allEntries.FirstOrDefault(e => e.TitleId == r.TitleId)?.Status.ToString())
+        }).ToList();
 
         var continueWatching = await GetContinueWatchingAsync(userId, ct);
 
         return new
         {
+            stats,
             items,
-            ratings = ratedOnly,
+            total = filteredList.Count,
+            page,
+            pageSize,
+            hasMore = page * pageSize < filteredList.Count,
+            ratings = ratedDtos,
             continueWatching
         };
     }
