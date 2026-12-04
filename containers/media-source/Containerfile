@@ -1,0 +1,19 @@
+FROM docker.io/library/alpine:3.22
+ARG TARGETARCH
+RUN apk add --no-cache ca-certificates curl \
+    && addgroup -g 10001 media && adduser -D -u 10001 -G media media
+RUN set -eu; arch="${TARGETARCH:-amd64}"; \
+    case "$arch" in \
+      amd64) checksum=a64d49e4d3b6bc6048381dc6b107b3b69e7de3094b3392ac6597b974e10dc540 ;; \
+      arm64) checksum=ebdfda359a29de3a680eca9f42ff6335c7067e3e5fd4c570ee96874a019709a2 ;; \
+      *) exit 1 ;; esac; \
+    curl -fsSL --retry 3 "https://raw.githubusercontent.com/Kirill9732/Alcopac_docker/986b73e63950e111c75c5a76b654692328534784/app/lampac-go-${arch}" -o /usr/local/bin/media-source; \
+    echo "$checksum  /usr/local/bin/media-source" | sha256sum -c -; chmod 755 /usr/local/bin/media-source
+COPY config.template.toml /etc/media-source.template
+COPY start.sh /usr/local/bin/start-media-source
+RUN chmod 755 /usr/local/bin/start-media-source && mkdir -p /data && chown media:media /data
+USER media
+WORKDIR /data
+ENV LAMPAC_GO_ADDR=0.0.0.0:18118 LAMPAC_GO_REPO_ROOT=/data LAMPAC_GO_CACHE_DIR=/data/cache LAMPAC_GO_LOCAL_CORE=true LAMPAC_GO_FALLBACK_ENABLE=false
+HEALTHCHECK --interval=15s --timeout=4s --start-period=30s CMD curl -fsS http://127.0.0.1:18118/healthz >/dev/null || exit 1
+ENTRYPOINT ["/usr/local/bin/start-media-source"]

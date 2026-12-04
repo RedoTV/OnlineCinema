@@ -1,0 +1,824 @@
+import { useEffect, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  BookmarkSimple,
+  Check,
+  Heart,
+  Play,
+  Star,
+  ThumbsUp,
+  Trash,
+  WarningCircle,
+  FilmSlate,
+} from '@phosphor-icons/react';
+import { cinemaApi, extractErrorMessage } from '../api/client';
+import { useAuth } from '../context/AuthContext';
+import { VideoPlayer } from '../components/VideoPlayer';
+import type { CommentItem, LibraryStatus, OnlineChoice } from '../types/cinema';
+
+const STATUS_OPTIONS: { value: LibraryStatus; label: string }[] = [
+  { value: 'Watching', label: 'Смотрю' },
+  { value: 'Planned', label: 'В планах' },
+  { value: 'Completed', label: 'Просмотрено' },
+  { value: 'Favorite', label: 'Избранное' },
+];
+
+export function TitleDetailPage() {
+  const { id } = useParams();
+  const titleId = Number(id);
+  const queryClient = useQueryClient();
+  const { user } = useAuth();
+
+  const [userPlayerMode, setUserPlayerMode] = useState<'online' | 'local' | 'trailer' | null>(null);
+  const [selectedSeasonNum, setSelectedSeasonNum] = useState<number | null>(null);
+  const [selectedEpisodeId, setSelectedEpisodeId] = useState<number | null>(null);
+
+  // Online playback state
+  const [onlineLoading, setOnlineLoading] = useState(false);
+  const [onlineError, setOnlineError] = useState<string | null>(null);
+  const [onlineChoices, setOnlineChoices] = useState<OnlineChoice[]>([]);
+  const [activeStream, setActiveStream] = useState<{ src: string; isHls: boolean; label: string } | null>(null);
+
+  // Comments state
+  const [commentBody, setCommentBody] = useState('');
+  const [commentSpoiler, setCommentSpoiler] = useState(false);
+  const [replyTo, setReplyTo] = useState<number | null>(null);
+  const [actionMsg, setActionMsg] = useState<string | null>(null);
+
+  const titleQuery = useQuery({
+    queryKey: ['title-detail', titleId],
+    queryFn: () => cinemaApi.getTitle(titleId),
+    enabled: Number.isFinite(titleId) && titleId > 0,
+  });
+
+  const commentsQuery = useQuery({
+    queryKey: ['title-comments', titleId],
+    queryFn: () => cinemaApi.getComments(titleId),
+    enabled: Number.isFinite(titleId) && titleId > 0,
+  });
+
+  const title = titleQuery.data;
+
+  useEffect(() => {
+    if (!titleId || !Number.isFinite(titleId)) return;
+    void cinemaApi.recordView(titleId).catch(() => {});
+  }, [titleId]);
+
+  const defaultPlayerMode: 'online' | 'local' | 'trailer' =
+    title && (title.customHlsUrl || title.customVideoUrl)
+      ? 'local'
+      : title?.trailerYoutubeId
+        ? 'trailer'
+        : 'online';
+  const playerMode = userPlayerMode ?? defaultPlayerMode;
+  const setPlayerMode = setUserPlayerMode;
+
+  const statusMutation = useMutation({
+    mutationFn: (nextStatus: LibraryStatus | null) =>
+      nextStatus ? cinemaApi.setStatus(titleId, nextStatus) : cinemaApi.removeStatus(titleId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['title-detail', titleId] });
+      void queryClient.invalidateQueries({ queryKey: ['user-library'] });
+      setActionMsg(null);
+    },
+    onError: (e) => setActionMsg(extractErrorMessage(e)),
+  });
+
+  const ratingMutation = useMutation({
+    mutationFn: (score: number | null) =>
+      score ? cinemaApi.setRating(titleId, score) : cinemaApi.removeRating(titleId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['title-detail', titleId] });
+      void queryClient.invalidateQueries({ queryKey: ['user-library'] });
+      setActionMsg(null);
+    },
+    onError: (e) => setActionMsg(extractErrorMessage(e)),
+  });
+
+  const commentMutation = useMutation({
+    mutationFn: () =>
+      cinemaApi.addComment(titleId, {
+        parentId: replyTo,
+        body: commentBody.trim(),
+        isSpoiler: commentSpoiler,
+      }),
+    onSuccess: () => {
+      setCommentBody('');
+      setCommentSpoiler(false);
+      setReplyTo(null);
+      void queryClient.invalidateQueries({ queryKey: ['title-comments', titleId] });
+    },
+  });
+
+  async function loadOnlineSources(fresh = false) {
+    setOnlineLoading(true);
+    setOnlineError(null);
+    try {
+      const menu = await cinemaApi.openOnlinePlayback(titleId, fresh);
+      setOnlineChoices(menu.items);
+      const firstPlayable = menu.items.find((i) => i.playable);
+      if (firstPlayable) {
+        setActiveStream({
+          src: `/api/online-playback/stream/${encodeURIComponent(firstPlayable.cursor)}`,
+          isHls: firstPlayable.isHls,
+          label: firstPlayable.name,
+        });
+      } else if (menu.items.length === 0) {
+        setOnlineError('Онлайн-источники для этого тайтла сейчас не найдены. Вы можете посмотреть трейлер или загрузить свой файл в админке.');
+      }
+    } catch (e) {
+      setOnlineError(extractErrorMessage(e, 'Источники онлайн-просмотра временно недоступны.'));
+    } finally {
+      setOnlineLoading(false);
+    }
+  }
+
+  async function selectOnlineChoice(choice: OnlineChoice) {
+    if (choice.playable) {
+      setActiveStream({
+        src: `/api/online-playback/stream/${encodeURIComponent(choice.cursor)}`,
+        isHls: choice.isHls,
+        label: choice.name,
+      });
+      return;
+    }
+    setOnlineLoading(true);
+    setOnlineError(null);
+    try {
+      const next = await cinemaApi.browseOnlinePlayback(choice.cursor);
+      setOnlineChoices(next.items);
+      const first = next.items.find((i) => i.playable);
+      if (first) {
+        setActiveStream({
+          src: `/api/online-playback/stream/${encodeURIComponent(first.cursor)}`,
+          isHls: first.isHls,
+          label: first.name,
+        });
+      }
+    } catch (e) {
+      setOnlineError(extractErrorMessage(e));
+    } finally {
+      setOnlineLoading(false);
+    }
+  }
+
+  if (titleQuery.isLoading) {
+    return (
+      <div className="mx-auto max-w-6xl px-4 py-12 animate-pulse space-y-6">
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-8">
+          <div className="md:col-span-4 aspect-[2/3] rounded-2xl bg-[var(--bg-subtle)]" />
+          <div className="md:col-span-8 space-y-4">
+            <div className="h-10 w-2/3 rounded bg-[var(--bg-subtle)]" />
+            <div className="h-6 w-1/3 rounded bg-[var(--bg-subtle)]" />
+            <div className="h-32 w-full rounded bg-[var(--bg-subtle)]" />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!title) {
+    return (
+      <div className="mx-auto max-w-3xl px-4 py-16 text-center space-y-4">
+        <h1 className="font-editorial text-2xl font-semibold">Карточка не найдена</h1>
+        <Link to="/catalog" className="text-sm font-medium text-[var(--accent)] hover:underline">
+          Вернуться в каталог
+        </Link>
+      </div>
+    );
+  }
+
+  const activeSeason = title.seasons.find((s) => s.seasonNumber === selectedSeasonNum) ?? title.seasons[0] ?? null;
+  const activeEpisode = activeSeason?.episodes.find((e) => e.id === selectedEpisodeId) ?? activeSeason?.episodes[0] ?? null;
+  const localVideoSrc =
+    title.kind === 'series'
+      ? activeEpisode?.customHlsUrl ?? activeEpisode?.customVideoUrl
+      : title.customHlsUrl ?? title.customVideoUrl;
+  const localVideoIsHls = Boolean(
+    title.kind === 'series' ? activeEpisode?.customHlsUrl : title.customHlsUrl,
+  );
+
+  return (
+    <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8 pt-8 pb-16 space-y-12">
+      {/* Main Info */}
+      <section className="grid grid-cols-1 md:grid-cols-12 gap-8 items-start">
+        <div className="md:col-span-4 lg:col-span-3">
+          <div className="poster-frame aspect-[2/3] w-full">
+            {title.posterUrl ? (
+              <img src={title.posterUrl} alt={title.titleRu} className="h-full w-full object-cover" />
+            ) : (
+              <div className="flex h-full w-full flex-col items-center justify-center gap-2 text-[var(--ink-muted)] p-4">
+                <FilmSlate size={36} />
+                <span className="text-xs text-center">{title.titleRu}</span>
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="md:col-span-8 lg:col-span-9 space-y-6">
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-[var(--ink-muted)] tabular-nums">
+              <span className="rounded-md bg-[var(--bg-subtle)] px-2 py-0.5 text-[var(--ink-primary)]">
+                {title.kind === 'series' ? 'Сериал' : 'Фильм'}
+              </span>
+              <span>{title.source === 'manual' ? 'Редакция' : 'Kino API'}</span>
+              {title.releaseYear && <span>· {title.releaseYear}</span>}
+              {title.runtimeMinutes && <span>· {title.runtimeMinutes} мин</span>}
+              {title.ageRating && <span>· {title.ageRating}</span>}
+              <span>· {title.viewCount} просмотров</span>
+            </div>
+
+            <h1 className="font-editorial text-3xl sm:text-4xl font-semibold text-[var(--ink-primary)] leading-tight">
+              {title.titleRu}
+            </h1>
+
+            {title.titleOriginal && (
+              <p className="text-sm text-[var(--ink-muted)]">{title.titleOriginal}</p>
+            )}
+
+            {title.tagline && (
+              <p className="text-sm italic text-[var(--ink-secondary)]">«{title.tagline}»</p>
+            )}
+          </div>
+
+          {/* Ratings Row */}
+          <div className="flex flex-wrap items-center gap-6 py-3 border-y border-[var(--border-subtle)] tabular-nums">
+            {title.kinopoiskRating && (
+              <div>
+                <div className="text-[11px] uppercase tracking-wider text-[var(--ink-muted)]">Кинопоиск</div>
+                <div className="text-xl font-semibold text-[var(--rating-kp)]">
+                  {title.kinopoiskRating.toFixed(1)}
+                </div>
+              </div>
+            )}
+            {title.imdbRating && (
+              <div>
+                <div className="text-[11px] uppercase tracking-wider text-[var(--ink-muted)]">IMDb</div>
+                <div className="text-xl font-semibold text-[var(--ink-primary)]">{title.imdbRating.toFixed(1)}</div>
+              </div>
+            )}
+            <div>
+              <div className="text-[11px] uppercase tracking-wider text-[var(--ink-muted)]">Наша оценка</div>
+              <div className="text-xl font-semibold text-[var(--ink-primary)]">
+                {title.localRatingCount > 0 ? (
+                  <>
+                    {title.localRatingAvg.toFixed(1)}{' '}
+                    <span className="text-xs font-normal text-[var(--ink-muted)]">({title.localRatingCount})</span>
+                  </>
+                ) : (
+                  <span className="text-sm font-normal text-[var(--ink-muted)]">Пока нет</span>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Genres & Countries */}
+          <div className="flex flex-wrap gap-2">
+            {title.genres.map((g) => (
+              <Link
+                key={g}
+                to={`/catalog?genre=${encodeURIComponent(g)}`}
+                className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 text-xs capitalize text-[var(--ink-secondary)] hover:border-[var(--border-strong)]"
+              >
+                {g}
+              </Link>
+            ))}
+            {title.countries.map((c) => (
+              <span
+                key={c}
+                className="rounded-lg bg-[var(--bg-subtle)] px-2.5 py-1 text-xs text-[var(--ink-muted)]"
+              >
+                {c}
+              </span>
+            ))}
+          </div>
+
+          {title.description && (
+            <p className="text-[15px] leading-relaxed text-[var(--ink-secondary)] max-w-[70ch]">
+              {title.description}
+            </p>
+          )}
+
+          {/* User Actions */}
+          <div className="surface-card p-4 space-y-4">
+            {user ? (
+              <>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-medium text-[var(--ink-muted)] mr-1">В библиотеку:</span>
+                  {STATUS_OPTIONS.map((opt) => {
+                    const active = title.myStatus === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        disabled={statusMutation.isPending}
+                        onClick={() => statusMutation.mutate(active ? null : opt.value)}
+                        className={`btn-press inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium border cursor-pointer ${
+                          active
+                            ? 'bg-[var(--accent)] text-white border-[var(--accent)]'
+                            : 'bg-[var(--bg-canvas)] text-[var(--ink-secondary)] border-[var(--border-subtle)] hover:border-[var(--border-strong)]'
+                        }`}
+                      >
+                        {opt.value === 'Favorite' ? <Heart size={13} weight={active ? 'fill' : 'regular'} /> : active ? <Check size={13} /> : <BookmarkSimple size={13} />}
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-xs font-medium text-[var(--ink-muted)] mr-1">Ваша оценка:</span>
+                  {Array.from({ length: 10 }, (_, i) => i + 1).map((score) => {
+                    const active = title.myRating === score;
+                    return (
+                      <button
+                        key={score}
+                        type="button"
+                        disabled={ratingMutation.isPending}
+                        onClick={() => ratingMutation.mutate(active ? null : score)}
+                        className={`btn-press tabular-nums h-7 w-7 rounded-md text-xs font-semibold border cursor-pointer ${
+                          active
+                            ? 'bg-[var(--ink-primary)] text-white border-[var(--ink-primary)]'
+                            : 'bg-[var(--bg-canvas)] text-[var(--ink-secondary)] border-[var(--border-subtle)] hover:border-[var(--border-strong)]'
+                        }`}
+                      >
+                        {score}
+                      </button>
+                    );
+                  })}
+                </div>
+                {actionMsg && <p className="text-xs text-[var(--accent)]">{actionMsg}</p>}
+              </>
+            ) : (
+              <div className="flex items-center justify-between gap-4 text-sm">
+                <span className="text-[var(--ink-secondary)]">
+                  Войдите в аккаунт, чтобы оценивать, добавлять в списки и сохранять позицию просмотра.
+                </span>
+                <Link
+                  to="/login"
+                  className="btn-press shrink-0 rounded-lg bg-[var(--ink-primary)] px-3.5 py-1.5 text-xs font-medium text-white"
+                >
+                  Войти
+                </Link>
+              </div>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* Screening Room / Player */}
+      <section className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="font-editorial text-2xl font-semibold">Кинозал и просмотр</h2>
+          <div className="inline-flex rounded-xl bg-[var(--bg-subtle)] p-1 border border-[var(--border-subtle)]">
+            <button
+              type="button"
+              onClick={() => setPlayerMode('online')}
+              className={`rounded-lg px-3 py-1.5 text-xs font-medium cursor-pointer ${
+                playerMode === 'online' ? 'bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-xs' : 'text-[var(--ink-secondary)]'
+              }`}
+            >
+              Онлайн-источники
+            </button>
+            <button
+              type="button"
+              onClick={() => setPlayerMode('local')}
+              className={`rounded-lg px-3 py-1.5 text-xs font-medium cursor-pointer ${
+                playerMode === 'local' ? 'bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-xs' : 'text-[var(--ink-secondary)]'
+              }`}
+            >
+              Локальное видео {localVideoSrc ? '✓' : ''}
+            </button>
+            <button
+              type="button"
+              onClick={() => setPlayerMode('trailer')}
+              className={`rounded-lg px-3 py-1.5 text-xs font-medium cursor-pointer ${
+                playerMode === 'trailer' ? 'bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-xs' : 'text-[var(--ink-secondary)]'
+              }`}
+            >
+              Трейлер {title.trailerYoutubeId ? '✓' : ''}
+            </button>
+          </div>
+        </div>
+
+        <div className="surface-card p-4 sm:p-6 space-y-4">
+          {playerMode === 'local' && (
+            localVideoSrc ? (
+              <VideoPlayer
+                src={localVideoSrc}
+                isHls={localVideoIsHls}
+                poster={title.backdropUrl ?? title.posterUrl}
+                onProgress={(pos, dur) => {
+                  if (user) {
+                    void cinemaApi.saveProgress({
+                      titleId: title.id,
+                      episodeId: title.kind === 'series' ? activeEpisode?.id ?? null : null,
+                      positionSeconds: pos,
+                      durationSeconds: dur,
+                    });
+                  }
+                }}
+              />
+            ) : (
+              <div className="py-10 text-center text-sm text-[var(--ink-secondary)] space-y-2">
+                <p>Собственный видеофайл пока не загружен для этого тайтла.</p>
+                {title.externalPlayerUrl && (
+                  <a
+                    href={title.externalPlayerUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--accent)] hover:underline"
+                  >
+                    Открыть внешний плеер
+                  </a>
+                )}
+              </div>
+            )
+          )}
+
+          {playerMode === 'trailer' && (
+            title.trailerYoutubeId ? (
+              <div className="overflow-hidden rounded-xl bg-[var(--cinema-stage)] aspect-video">
+                <iframe
+                  title={`Трейлер ${title.titleRu}`}
+                  src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(title.trailerYoutubeId)}`}
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                  allowFullScreen
+                  className="h-full w-full border-0"
+                />
+              </div>
+            ) : (
+              <div className="py-10 text-center text-sm text-[var(--ink-secondary)]">
+                Трейлер для этого тайтла не найден в Kino API.
+              </div>
+            )
+          )}
+
+          {playerMode === 'online' && (
+            <div className="space-y-4">
+              {!activeStream && !onlineLoading && (
+                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                  <p className="text-sm text-[var(--ink-secondary)]">
+                    Поиск доступных онлайн-озвучек и потоков через локальный шлюз media-source.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => void loadOnlineSources(false)}
+                    className="btn-press inline-flex items-center gap-2 rounded-lg bg-[var(--accent)] px-4 py-2 text-sm font-medium text-white cursor-pointer"
+                  >
+                    <Play size={15} weight="fill" /> Найти потоки
+                  </button>
+                </div>
+              )}
+
+              {onlineLoading && (
+                <div className="py-8 text-center text-sm text-[var(--ink-secondary)]">
+                  Ищем доступные потоки и озвучки…
+                </div>
+              )}
+
+              {onlineError && (
+                <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-4 text-sm text-[var(--ink-secondary)] flex items-center justify-between gap-4">
+                  <span>{onlineError}</span>
+                  <button
+                    type="button"
+                    onClick={() => void loadOnlineSources(true)}
+                    className="shrink-0 text-xs font-medium text-[var(--accent)] hover:underline cursor-pointer"
+                  >
+                    Повторить
+                  </button>
+                </div>
+              )}
+
+              {activeStream && (
+                <div className="space-y-2">
+                  <div className="text-xs font-medium text-[var(--ink-muted)]">
+                    Воспроизводится: <span className="text-[var(--ink-primary)]">{activeStream.label}</span>
+                  </div>
+                  <VideoPlayer
+                    src={activeStream.src}
+                    isHls={activeStream.isHls}
+                    poster={title.backdropUrl ?? title.posterUrl}
+                    onProgress={(pos, dur) => {
+                      if (user) {
+                        void cinemaApi.saveProgress({
+                          titleId: title.id,
+                          episodeId: title.kind === 'series' ? activeEpisode?.id ?? null : null,
+                          positionSeconds: pos,
+                          durationSeconds: dur,
+                        });
+                      }
+                    }}
+                  />
+                </div>
+              )}
+
+              {onlineChoices.length > 0 && (
+                <div className="flex flex-wrap gap-2 pt-2">
+                  {onlineChoices.map((ch, idx) => (
+                    <button
+                      key={`${ch.name}-${idx}`}
+                      type="button"
+                      onClick={() => void selectOnlineChoice(ch)}
+                      className={`btn-press rounded-lg border px-3 py-1.5 text-xs font-medium cursor-pointer ${
+                        activeStream?.label === ch.name
+                          ? 'bg-[var(--ink-primary)] text-white border-[var(--ink-primary)]'
+                          : 'bg-[var(--bg-canvas)] text-[var(--ink-secondary)] border-[var(--border-subtle)] hover:border-[var(--border-strong)]'
+                      }`}
+                    >
+                      {ch.name}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* Series Seasons & Episodes */}
+      {title.kind === 'series' && title.seasons.length > 0 && (
+        <section className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="font-editorial text-2xl font-semibold">Сезоны и эпизоды</h2>
+            <div className="flex flex-wrap gap-1.5">
+              {title.seasons.map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedSeasonNum(s.seasonNumber);
+                    setSelectedEpisodeId(s.episodes[0]?.id ?? null);
+                  }}
+                  className={`btn-press rounded-lg px-3 py-1.5 text-xs font-medium border cursor-pointer tabular-nums ${
+                    activeSeason?.id === s.id
+                      ? 'bg-[var(--ink-primary)] text-white border-[var(--ink-primary)]'
+                      : 'bg-[var(--bg-surface)] text-[var(--ink-secondary)] border-[var(--border-subtle)]'
+                  }`}
+                >
+                  Сезон {s.seasonNumber}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {activeSeason && (
+            <div className="surface-card divide-y divide-[var(--border-subtle)]">
+              {activeSeason.episodes.length === 0 ? (
+                <div className="p-6 text-sm text-[var(--ink-muted)]">В этом сезоне пока нет эпизодов.</div>
+              ) : (
+                activeSeason.episodes.map((ep) => {
+                  const selected = activeEpisode?.id === ep.id;
+                  return (
+                    <button
+                      key={ep.id}
+                      type="button"
+                      onClick={() => setSelectedEpisodeId(ep.id)}
+                      className={`flex w-full items-center gap-4 p-4 text-left transition-colors cursor-pointer ${
+                        selected ? 'bg-[var(--bg-subtle)]' : 'hover:bg-[var(--bg-subtle)]/50'
+                      }`}
+                    >
+                      <div className="h-14 w-24 shrink-0 overflow-hidden rounded-lg bg-[var(--bg-muted)]">
+                        {ep.stillUrl ? (
+                          <img src={ep.stillUrl} alt="" className="h-full w-full object-cover" />
+                        ) : (
+                          <div className="flex h-full w-full items-center justify-center text-xs text-[var(--ink-muted)] tabular-nums">
+                            E{String(ep.episodeNumber).padStart(2, '0')}
+                          </div>
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <span className="tabular-nums text-xs font-semibold text-[var(--ink-muted)]">
+                            {ep.episodeNumber}.
+                          </span>
+                          <span className="truncate text-sm font-medium text-[var(--ink-primary)]">{ep.name}</span>
+                        </div>
+                        {ep.overview && (
+                          <p className="mt-1 line-clamp-2 text-xs text-[var(--ink-secondary)]">{ep.overview}</p>
+                        )}
+                      </div>
+                      <div className="shrink-0 text-right text-xs text-[var(--ink-muted)] tabular-nums space-y-1">
+                        {ep.runtimeMinutes && <div>{ep.runtimeMinutes} мин</div>}
+                        {ep.rating && ep.rating > 0 && (
+                          <div className="inline-flex items-center gap-1 text-[var(--ink-primary)] font-medium">
+                            <Star size={12} weight="fill" className="text-[var(--rating-gold)]" />
+                            {ep.rating.toFixed(1)}
+                          </div>
+                        )}
+                      </div>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* Cast & Crew */}
+      {title.credits.length > 0 && (
+        <section className="space-y-4">
+          <h2 className="font-editorial text-2xl font-semibold">Актёры и создатели</h2>
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
+            {title.credits.slice(0, 12).map((c, idx) => (
+              <Link
+                key={`${c.personId}-${c.profession}-${idx}`}
+                to={`/person/${c.personId}`}
+                className="surface-card p-3 hover:border-[var(--border-strong)] transition-colors space-y-2"
+              >
+                <div className="aspect-square w-full overflow-hidden rounded-lg bg-[var(--bg-subtle)]">
+                  {c.photoUrl ? (
+                    <img src={c.photoUrl} alt={c.nameRu} loading="lazy" className="h-full w-full object-cover" />
+                  ) : (
+                    <div className="flex h-full w-full items-center justify-center text-xs text-[var(--ink-muted)]">
+                      {c.nameRu.slice(0, 2).toUpperCase()}
+                    </div>
+                  )}
+                </div>
+                <div>
+                  <div className="truncate text-sm font-medium text-[var(--ink-primary)]">{c.nameRu}</div>
+                  <div className="truncate text-xs text-[var(--ink-muted)]">
+                    {c.character ?? (c.profession === 'director' ? 'Режиссёр' : 'Актёр')}
+                  </div>
+                </div>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Reviews & Comments */}
+      <section className="space-y-5">
+        <h2 className="font-editorial text-2xl font-semibold">Отзывы и обсуждение</h2>
+
+        {user ? (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (commentBody.trim()) commentMutation.mutate();
+            }}
+            className="surface-card p-4 space-y-3"
+          >
+            {replyTo && (
+              <div className="flex items-center justify-between text-xs text-[var(--ink-muted)]">
+                <span>Ответ на комментарий #{replyTo}</span>
+                <button type="button" onClick={() => setReplyTo(null)} className="text-[var(--accent)] hover:underline">
+                  Отменить
+                </button>
+              </div>
+            )}
+            <textarea
+              rows={3}
+              value={commentBody}
+              onChange={(e) => setCommentBody(e.target.value)}
+              placeholder="Поделитесь впечатлениями о фильме или сериале…"
+              className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none focus:border-[var(--border-strong)]"
+            />
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <label className="inline-flex items-center gap-2 text-xs text-[var(--ink-secondary)] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={commentSpoiler}
+                  onChange={(e) => setCommentSpoiler(e.target.checked)}
+                />
+                Содержит спойлеры
+              </label>
+              <button
+                type="submit"
+                disabled={!commentBody.trim() || commentMutation.isPending}
+                className="btn-press rounded-lg bg-[var(--ink-primary)] px-4 py-2 text-xs font-medium text-white disabled:opacity-40 cursor-pointer"
+              >
+                Опубликовать
+              </button>
+            </div>
+          </form>
+        ) : (
+          <div className="surface-card p-4 text-sm text-[var(--ink-secondary)]">
+            <Link to="/login" className="font-medium text-[var(--accent)] hover:underline">
+              Войдите
+            </Link>
+            , чтобы оставить отзыв или ответить участникам.
+          </div>
+        )}
+
+        <div className="space-y-3">
+          {(commentsQuery.data ?? []).length === 0 ? (
+            <p className="text-sm text-[var(--ink-muted)]">Пока нет отзывов. Будьте первым.</p>
+          ) : (
+            (commentsQuery.data ?? []).map((c) => (
+              <CommentCard
+                key={c.id}
+                comment={c}
+                currentUserId={user?.id ?? null}
+                isStaff={user?.role === 'Admin' || user?.role === 'Moderator'}
+                onReply={() => setReplyTo(c.id)}
+                onRefresh={() => void queryClient.invalidateQueries({ queryKey: ['title-comments', titleId] })}
+              />
+            ))
+          )}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function CommentCard({
+  comment,
+  currentUserId,
+  isStaff,
+  onReply,
+  onRefresh,
+}: {
+  comment: CommentItem;
+  currentUserId: number | null;
+  isStaff: boolean;
+  onReply: () => void;
+  onRefresh: () => void;
+}) {
+  const [revealSpoiler, setRevealSpoiler] = useState(false);
+
+  async function toggleLike() {
+    if (!currentUserId) return;
+    await cinemaApi.toggleCommentLike(comment.id);
+    onRefresh();
+  }
+
+  async function removeComment() {
+    await cinemaApi.deleteComment(comment.id);
+    onRefresh();
+  }
+
+  return (
+    <div className="surface-card p-4 space-y-3">
+      <div className="flex items-center justify-between gap-2 text-xs">
+        <div className="flex items-center gap-2">
+          <span className="font-semibold text-[var(--ink-primary)]">{comment.displayName}</span>
+          <span className="text-[var(--ink-muted)]">@{comment.username}</span>
+          {comment.isHidden && (
+            <span className="rounded bg-[var(--accent-soft)] px-1.5 py-0.5 text-[var(--accent)]">Скрыт</span>
+          )}
+        </div>
+        <span className="text-[var(--ink-muted)] tabular-nums">
+          {new Date(comment.createdAt).toLocaleDateString('ru-RU')}
+        </span>
+      </div>
+
+      {comment.isSpoiler && !revealSpoiler ? (
+        <button
+          type="button"
+          onClick={() => setRevealSpoiler(true)}
+          className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--bg-subtle)] px-3 py-1.5 text-xs text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] cursor-pointer"
+        >
+          <WarningCircle size={14} /> Спойлер — нажать, чтобы показать
+        </button>
+      ) : (
+        <p className="text-sm text-[var(--ink-primary)] leading-relaxed">{comment.body}</p>
+      )}
+
+      <div className="flex items-center gap-4 text-xs text-[var(--ink-muted)]">
+        <button
+          type="button"
+          onClick={() => void toggleLike()}
+          className={`inline-flex items-center gap-1 hover:text-[var(--ink-primary)] cursor-pointer ${
+            comment.likedByMe ? 'text-[var(--accent)] font-medium' : ''
+          }`}
+        >
+          <ThumbsUp size={14} weight={comment.likedByMe ? 'fill' : 'regular'} />
+          <span className="tabular-nums">{comment.likesCount}</span>
+        </button>
+        {!comment.parentId && (
+          <button type="button" onClick={onReply} className="hover:text-[var(--ink-primary)] cursor-pointer">
+            Ответить
+          </button>
+        )}
+        {(isStaff || currentUserId === comment.userId) && (
+          <button
+            type="button"
+            onClick={() => void removeComment()}
+            className="inline-flex items-center gap-1 hover:text-[var(--accent)] cursor-pointer"
+          >
+            <Trash size={13} /> Удалить
+          </button>
+        )}
+      </div>
+
+      {comment.replies.length > 0 && (
+        <div className="mt-3 space-y-2 border-l-2 border-[var(--border-subtle)] pl-4">
+          {comment.replies.map((r) => (
+            <div key={r.id} className="py-1.5 space-y-1">
+              <div className="flex items-center gap-2 text-xs">
+                <span className="font-semibold text-[var(--ink-primary)]">{r.displayName}</span>
+                <span className="text-[var(--ink-muted)] tabular-nums">
+                  {new Date(r.createdAt).toLocaleDateString('ru-RU')}
+                </span>
+              </div>
+              <p className="text-sm text-[var(--ink-secondary)]">{r.body}</p>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

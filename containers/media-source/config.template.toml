@@ -1,0 +1,464 @@
+[admin]
+password = '__ADMIN_PASSWORD__'
+
+[alice]
+enable = false
+skill_id = ''
+
+[browser_pool]
+max_concurrent = 8
+stream_cache_max = 2000
+stream_cache_ttl_h = 8
+
+[compat]
+repo_root = '.'
+
+[cub]
+enable = false
+
+[dlna]
+enable = false
+
+[iptv]
+enable = false
+
+[kinopoisk]
+token = ''
+
+[kit]
+cache_to_seconds = 60
+enable = false
+encrypt = true
+
+[llm]
+api_key = ''
+endpoint = ''
+model = 'qwen2.5-coder-14b'
+
+[observability]
+access_log = true
+health_path = '/healthz'
+metrics_path = '/metrics'
+
+[online]
+check_online_search = true
+with_search = ['kinotochka']
+
+[online.aladdin]
+enable = false
+enabled = false
+
+[online.alloha]
+api_host = 'https://api.apbugall.org'
+enable = false
+enabled = false
+token = ''
+
+[online.aniliberty]
+enable = false
+enabled = false
+host = 'https://api.anilibria.app'
+
+[online.anilibria]
+enable = false
+enabled = false
+host = 'https://anilibria.top'
+
+[online.animebesst]
+enable = false
+enabled = false
+host = 'https://anime1.best'
+
+[online.animedia]
+enable = false
+enabled = false
+host = 'https://amd.online'
+
+[online.animego]
+enable = false
+enabled = false
+host = 'https://animego.me'
+
+[online.animelib]
+enable = false
+enabled = false
+host = 'https://api.cdnlibs.org'
+token = ''
+
+[online.animeon]
+enable = false
+enabled = false
+host = 'https://animeon.club'
+
+[online.animevost]
+enable = false
+enabled = false
+host = 'https://animevost.org'
+
+[online.ashdi]
+enable = false
+enabled = false
+host = 'https://base.ashdi.vip'
+
+[online.autoembed]
+enable = false
+enabled = false
+
+[online.bamboo]
+enable = false
+enabled = false
+host = 'https://bambooua.com'
+
+[online.cdnmovies]
+enable = false
+enabled = false
+host = 'https://coldcdn.xyz'
+
+[online.cdnvideohub]
+enable = false
+enabled = false
+host = 'https://plapi.cdnvideohub.com'
+
+[online.collaps]
+api_host = 'https://api.variyt.ws'
+enable = false
+enabled = false
+list_host = ''
+token = ''
+
+[online.eneyida]
+enable = false
+enabled = false
+host = 'https://eneyida.tv'
+
+[online.fancdn]
+enable = false
+enabled = false
+host = 'https://1fanserials.net'
+
+[online.filmix]
+enable = false
+enabled = false
+hls = false
+host = 'http://filmixapp.cyou'
+pro = false
+reserve = false
+token = ''
+tokens = []
+
+[online.filmix_partner]
+enable = false
+enabled = false
+token = ''
+
+[online.filmix_tv]
+enable = false
+enabled = false
+host = 'https://api.filmix.tv'
+
+[online.getstv]
+enable = false
+enabled = false
+host = 'https://getstv.com'
+token = ''
+
+[online.hdvb]
+api_host = 'https://apivb.com'
+enable = false
+enabled = false
+token = ''
+
+[online.hydraflix]
+enable = false
+enabled = false
+
+[online.iframe_video]
+api_host = 'https://iframe.video'
+cdn_host = 'https://videoframe.space'
+enable = false
+enabled = false
+token = ''
+
+[online.iptv_online]
+enable = false
+enabled = false
+host = 'https://iptv.online'
+token = ''
+
+[online.iremux]
+cookie = ''
+enable = false
+enabled = false
+host = 'https://megaoblako.com'
+
+[online.kinobase]
+enable = false
+enabled = false
+hdr = true
+host = 'https://kinobase.org'
+playerjs = true
+
+[online.kinogo]
+enable = false
+enabled = false
+host = 'https://kinogo.luxury'
+
+[online.kinopub]
+enable = false
+enabled = false
+filetype = ''
+host = 'https://api.srvkp.com'
+token = ''
+tokens = []
+
+[online.kinotochka]
+cookie = ''
+enable = true
+enabled = true
+host = 'https://kinovibe.vip'
+
+[online.kinoukr]
+enable = false
+enabled = false
+host = 'https://kinoukr.com'
+lookup_host = 'http://194.246.82.144'
+
+[online.klonfun]
+enable = false
+enabled = false
+host = 'https://klon.fun'
+
+[online.kodik]
+api_host = 'https://kodikapi.com'
+enable = false
+enabled = false
+token = ''
+
+[online.lumex]
+api_host = 'https://portal.lumex.host'
+client_id = ''
+enable = false
+enabled = false
+iframe_host = 'lumex.space'
+token = ''
+
+[online.mikai]
+enable = false
+enabled = false
+host = 'https://api.mikai.me/v1'
+
+[online.mirage]
+api_host = 'https://api.apbugall.org'
+enable = false
+enabled = false
+link_host = 'https://quadrillion-as.stloadi.live'
+token = ''
+
+[online.moonanime]
+enable = false
+enabled = false
+host = 'https://api.moonanime.art'
+token = ''
+
+[online.pidtor]
+enable = false
+enabled = false
+
+[online.plvideo]
+enable = false
+enabled = false
+host = 'https://api.g1.plvideo.ru'
+
+[online.redheadsound]
+enable = false
+enabled = false
+host = 'https://redheadsound.studio'
+login = ''
+password = ''
+
+[online.rezka]
+enable = false
+enabled = false
+hls = true
+host = 'https://rezka-ua.tv/'
+premium = false
+
+[online.rgshows]
+enable = false
+enabled = false
+
+[online.rhsprem]
+enable = false
+enabled = false
+hls = true
+host = 'https://hdrzk.org'
+login = ''
+password = ''
+premium = true
+
+[online.rutube_movie]
+enable = false
+enabled = false
+host = 'https://rutube.ru'
+
+[online.starlight]
+enable = false
+enabled = false
+host = 'https://tp-back.starlight.digital'
+
+[online.uaflix]
+enable = false
+enabled = false
+host = 'https://uafix.net'
+
+[online.unimay]
+enable = false
+enabled = false
+host = 'https://api.unimay.media/v1'
+
+[online.vdbmovies]
+enable = false
+enabled = false
+host = 'https://cdnmovies-stream.online'
+
+[online.veoveo]
+data_path = 'data/veoveo.json'
+enable = false
+enabled = false
+host = 'https://api.rstprgapipt.com'
+
+[online.vibix]
+enable = false
+enabled = false
+host = 'https://vibix.org'
+token = ''
+
+[online.videasy]
+enable = false
+enabled = false
+
+[online.videocdn]
+enable = false
+enabled = false
+iframe_host = 'https://portal.lumex.host'
+token = ''
+
+[online.videodb]
+api_host = 'https://30bf3790.obrut.show'
+enable = false
+enabled = false
+host = 'https://kinogo.media'
+videodb_cloud = 'https://videodb.cloud'
+
+[online.videoseed]
+enable = false
+enabled = false
+host = 'https://videoseed.tv'
+token = ''
+
+[online.vidlink]
+enable = false
+enabled = false
+
+[online.vidsrc]
+enable = false
+enabled = false
+
+[online.vk_movie]
+enable = false
+enabled = false
+host = 'https://api.vkvideo.ru'
+token_url = 'https://login.vk.com/?act=get_anonym_token'
+
+[online.vokino]
+enable = false
+enabled = false
+host = 'http://api.vokino.org/'
+token = ''
+
+[online.zetflix]
+cdn = ''
+enable = true
+enabled = true
+hls = true
+host = 'https://go.zet-flix.online'
+stream_proxy = true
+
+[parser]
+enable = false
+
+[proxy_link]
+cache_dir = 'cache'
+encrypt_aes = true
+verify_ip = true
+
+[server]
+addr = '0.0.0.0:18118'
+setup_done = true
+system_dns = true
+
+[server_proxy]
+max_length_m3u = 5000000
+response_content_length = true
+
+[server_proxy.image]
+cache = true
+cache_rsize = true
+cache_time = 60
+
+[sisi]
+component = 'sisi'
+history_enable = true
+push_all = true
+spider = true
+
+[sync]
+enable = false
+
+[telegram]
+enable = false
+
+[tmdb_proxy]
+api_host = 'apitmdb.cub.red'
+api_key = ''
+cache_max_items = 50000
+cache_ttl_min = 120
+host = 'tmdb.alcopa.cc'
+img_host = 'tmdb.cub.watch'
+mode = 'alcopa'
+upstream_timeout_sec = 8
+
+[torrserver]
+disable_dht = true
+disable_upload = true
+enable = false
+
+[transcoding]
+enable = false
+
+[web]
+[web.plugins]
+ads_free = true
+adsfree = true
+backup = true
+bookmark = true
+catalog = true
+dlna = true
+external_player = true
+migrate = true
+online = true
+remote = true
+screensaver = true
+sisi = true
+sync = true
+theme = true
+timecode = true
+tmdbProxy = true
+tmdb_proxy = true
+torrserver = true
+tracks = true
+transcoding = true
+youtube_feed = false
+
+[websocket]
+type = 'nws'

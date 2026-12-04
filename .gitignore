@@ -1,0 +1,17 @@
+.env
+*.user
+*.suo
+.vs/
+.vscode/
+.idea/
+bin/
+obj/
+node_modules/
+dist/
+coverage/
+*.log
+.DS_Store
+Thumbs.db
+uploads/
+cache/
+tmp/

@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="src/OnlineCinema.Api/OnlineCinema.Api.csproj" />
+  <Project Path="tests/OnlineCinema.Api.Tests/OnlineCinema.Api.Tests.csproj" />
+</Solution>

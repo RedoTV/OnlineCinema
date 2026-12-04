@@ -1,0 +1,294 @@
+import { useState } from 'react';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { Plus, Sparkle, Trash, Users } from '@phosphor-icons/react';
+import { cinemaApi } from '../api/client';
+import { TitleCard } from '../components/TitleCard';
+import type { TonightParticipant } from '../types/cinema';
+
+const MOODS = [
+  { id: '', label: 'Любое настроение' },
+  { id: 'cozy', label: 'Уютно и легко' },
+  { id: 'tense', label: 'Напряжённо и остро' },
+  { id: 'mindbend', label: 'Загадки и фантастика' },
+  { id: 'deep', label: 'Глубокая драма' },
+  { id: 'action', label: 'Динамика и приключения' },
+];
+
+export function TonightPage() {
+  const [mood, setMood] = useState('');
+  const [kind, setKind] = useState('');
+  const [maxRuntime, setMaxRuntime] = useState<string>('150');
+  const [minRating, setMinRating] = useState<string>('7.0');
+  const [excludeWatched, setExcludeWatched] = useState(true);
+  const [participants, setParticipants] = useState<TonightParticipant[]>([
+    { name: 'Участник 1', preferredGenres: [], excludedGenres: [] },
+  ]);
+
+  const filtersQuery = useQuery({
+    queryKey: ['catalog-filters'],
+    queryFn: () => cinemaApi.getFilters(),
+  });
+
+  const mutation = useMutation({
+    mutationFn: () =>
+      cinemaApi.recommendTonight({
+        mood: mood || undefined,
+        kind: kind || undefined,
+        maxRuntimeMinutes: maxRuntime ? Number(maxRuntime) : null,
+        minRating: minRating ? Number(minRating) : null,
+        excludeWatched,
+        participants,
+      }),
+  });
+
+  const availableGenres = (filtersQuery.data?.localGenres ?? []).slice(0, 14).map((g) => g.name);
+
+  function addParticipant() {
+    if (participants.length >= 5) return;
+    setParticipants((prev) => [
+      ...prev,
+      { name: `Участник ${prev.length + 1}`, preferredGenres: [], excludedGenres: [] },
+    ]);
+  }
+
+  function removeParticipant(idx: number) {
+    if (participants.length <= 1) return;
+    setParticipants((prev) => prev.filter((_, i) => i !== idx));
+  }
+
+  function toggleGenre(idx: number, genre: string, field: 'preferredGenres' | 'excludedGenres') {
+    setParticipants((prev) =>
+      prev.map((p, i) => {
+        if (i !== idx) return p;
+        const exists = p[field].includes(genre);
+        const nextList = exists ? p[field].filter((g) => g !== genre) : [...p[field], genre];
+        const otherField = field === 'preferredGenres' ? 'excludedGenres' : 'preferredGenres';
+        return {
+          ...p,
+          [field]: nextList,
+          [otherField]: p[otherField].filter((g) => g !== genre),
+        };
+      }),
+    );
+  }
+
+  return (
+    <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8 pt-8 pb-16 space-y-10">
+      <div>
+        <h1 className="font-editorial text-3xl sm:text-4xl font-semibold">Кино на вечер</h1>
+        <p className="mt-1.5 text-sm text-[var(--ink-secondary)]">
+          Персональный и групповой подбор до 5 человек с учётом желаемых и исключённых жанров.
+        </p>
+      </div>
+
+      <div className="surface-card p-6 space-y-6">
+        <div className="space-y-2.5">
+          <div className="text-xs font-semibold uppercase tracking-wider text-[var(--ink-muted)]">Настроение</div>
+          <div className="flex flex-wrap gap-2">
+            {MOODS.map((m) => (
+              <button
+                key={m.id || 'any'}
+                type="button"
+                onClick={() => setMood(m.id)}
+                className={`btn-press rounded-xl px-3.5 py-2 text-xs font-medium border cursor-pointer ${
+                  mood === m.id
+                    ? 'bg-[var(--ink-primary)] text-white border-[var(--ink-primary)]'
+                    : 'bg-[var(--bg-canvas)] text-[var(--ink-secondary)] border-[var(--border-subtle)]'
+                }`}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <label className="space-y-1 text-xs">
+            <span className="font-medium text-[var(--ink-secondary)]">Формат</span>
+            <select
+              value={kind}
+              onChange={(e) => setKind(e.target.value)}
+              className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
+            >
+              <option value="">Фильмы и сериалы</option>
+              <option value="movie">Только фильмы</option>
+              <option value="series">Только сериалы</option>
+            </select>
+          </label>
+
+          <label className="space-y-1 text-xs">
+            <span className="font-medium text-[var(--ink-secondary)]">Макс. длительность (мин)</span>
+            <select
+              value={maxRuntime}
+              onChange={(e) => setMaxRuntime(e.target.value)}
+              className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
+            >
+              <option value="">Без ограничения</option>
+              <option value="100">До 100 мин</option>
+              <option value="130">До 130 мин</option>
+              <option value="150">До 150 мин</option>
+              <option value="180">До 180 мин</option>
+            </select>
+          </label>
+
+          <label className="space-y-1 text-xs">
+            <span className="font-medium text-[var(--ink-secondary)]">Минимальный рейтинг</span>
+            <select
+              value={minRating}
+              onChange={(e) => setMinRating(e.target.value)}
+              className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
+            >
+              <option value="">Любой</option>
+              <option value="6.5">От 6.5</option>
+              <option value="7.0">От 7.0</option>
+              <option value="7.8">От 7.8</option>
+              <option value="8.2">От 8.2</option>
+            </select>
+          </label>
+        </div>
+
+        {/* Participants */}
+        <div className="space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+              <Users size={15} /> Участники ({participants.length}/5)
+            </div>
+            {participants.length < 5 && (
+              <button
+                type="button"
+                onClick={addParticipant}
+                className="inline-flex items-center gap-1 text-xs font-medium text-[var(--accent)] hover:underline cursor-pointer"
+              >
+                <Plus size={14} /> Добавить участника
+              </button>
+            )}
+          </div>
+
+          <div className="space-y-3">
+            {participants.map((p, idx) => (
+              <div key={idx} className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <input
+                    type="text"
+                    value={p.name}
+                    onChange={(e) =>
+                      setParticipants((prev) =>
+                        prev.map((item, i) => (i === idx ? { ...item, name: e.target.value } : item)),
+                      )
+                    }
+                    className="bg-transparent text-sm font-medium text-[var(--ink-primary)] focus:outline-none"
+                  />
+                  {participants.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => removeParticipant(idx)}
+                      className="text-[var(--ink-muted)] hover:text-[var(--accent)] cursor-pointer"
+                      aria-label="Удалить участника"
+                    >
+                      <Trash size={15} />
+                    </button>
+                  )}
+                </div>
+
+                {availableGenres.length > 0 && (
+                  <div className="space-y-2">
+                    <div className="text-[11px] text-[var(--ink-muted)]">
+                      Один клик — желаемый жанр, второй — исключить из подбора, третий — сбросить:
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {availableGenres.map((g) => {
+                        const isPref = p.preferredGenres.includes(g);
+                        const isExcl = p.excludedGenres.includes(g);
+                        return (
+                          <button
+                            key={g}
+                            type="button"
+                            onClick={() => {
+                              if (!isPref && !isExcl) toggleGenre(idx, g, 'preferredGenres');
+                              else if (isPref) toggleGenre(idx, g, 'excludedGenres');
+                              else toggleGenre(idx, g, 'excludedGenres');
+                            }}
+                            className={`rounded-lg px-2.5 py-1 text-xs border cursor-pointer ${
+                              isPref
+                                ? 'bg-[var(--ink-primary)] text-white border-[var(--ink-primary)]'
+                                : isExcl
+                                  ? 'bg-[var(--accent-soft)] text-[var(--accent)] border-[var(--accent)] line-through'
+                                  : 'bg-[var(--bg-surface)] text-[var(--ink-secondary)] border-[var(--border-subtle)]'
+                            }`}
+                          >
+                            {g.charAt(0).toUpperCase() + g.slice(1)}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-4 pt-2">
+          <label className="inline-flex items-center gap-2 text-xs text-[var(--ink-secondary)] cursor-pointer">
+            <input
+              type="checkbox"
+              checked={excludeWatched}
+              onChange={(e) => setExcludeWatched(e.target.checked)}
+            />
+            Исключить уже просмотренное
+          </label>
+
+          <button
+            type="button"
+            disabled={mutation.isPending}
+            onClick={() => mutation.mutate()}
+            className="btn-press inline-flex items-center gap-2 rounded-xl bg-[var(--accent)] px-5 py-2.5 text-sm font-medium text-white hover:bg-[var(--accent-hover)] cursor-pointer"
+          >
+            <Sparkle size={16} weight="fill" />
+            {mutation.isPending ? 'Подбираем…' : 'Подобрать варианты'}
+          </button>
+        </div>
+      </div>
+
+      {/* Results */}
+      {mutation.data && (
+        <section className="space-y-4">
+          <h2 className="font-editorial text-2xl font-semibold">
+            {mutation.data.length > 0 ? 'Подходящие варианты на вечер' : 'Совпадений не найдено'}
+          </h2>
+          {mutation.data.length === 0 ? (
+            <div className="surface-card p-6 text-sm text-[var(--ink-secondary)]">
+              Попробуйте ослабить ограничения по рейтингу, длительности или исключённым жанрам.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              {mutation.data.map((pick) => (
+                <div
+                  key={pick.title.localId ?? pick.title.titleRu}
+                  className="surface-card p-4 flex gap-4 items-start"
+                >
+                  <div className="w-28 shrink-0">
+                    <TitleCard item={pick.title} />
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-2.5 pt-1">
+                    <div className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent-soft)] px-2.5 py-1 text-xs font-semibold text-[var(--accent)] tabular-nums">
+                      Совпадение {pick.matchScore}%
+                    </div>
+                    <ul className="space-y-1 text-xs text-[var(--ink-secondary)]">
+                      {pick.reasons.map((r, i) => (
+                        <li key={i}>• {r}</li>
+                      ))}
+                    </ul>
+                    {pick.title.shortDescription && (
+                      <p className="text-xs text-[var(--ink-muted)] line-clamp-3">{pick.title.shortDescription}</p>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,111 @@
+services:
+  db:
+    image: docker.io/library/postgres:17-alpine
+    container_name: oc_v3_db
+    restart: unless-stopped
+    ports:
+      - "5001:5432"
+    env_file:
+      - .env
+    volumes:
+      - oc_v3_pgdata:/var/lib/postgresql/data
+    networks:
+      - app_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  media-source:
+    build:
+      context: ./containers/media-source
+      dockerfile: Containerfile
+    container_name: oc_v3_media_source
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 768m
+    cpus: 1.0
+    pids_limit: 128
+    volumes:
+      - oc_v3_mediasource:/data
+    networks:
+      - playback_net
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:18118/healthz >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 4s
+      retries: 6
+
+  backend:
+    build:
+      context: .
+      dockerfile: src/OnlineCinema.Api/Containerfile
+    container_name: oc_v3_backend
+    restart: unless-stopped
+    ports:
+      - "5000:8080"
+    env_file:
+      - .env
+    environment:
+      ASPNETCORE_HTTP_PORTS: "8080"
+      Storage__UploadsPath: "/app/uploads"
+      Storage__ImageCachePath: "/app/cache/images"
+      DataProtection__KeysPath: "/app/dpkeys"
+      OnlinePlayback__Enabled: "true"
+      OnlinePlayback__BaseUrl: "http://media-source:18118"
+    volumes:
+      - oc_v3_uploads:/app/uploads
+      - oc_v3_imgcache:/app/cache/images
+      - oc_v3_dpkeys:/app/dpkeys
+    depends_on:
+      db:
+        condition: service_healthy
+      media-source:
+        condition: service_started
+    networks:
+      - app_net
+      - playback_net
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/health/ready >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  frontend:
+    build:
+      context: .
+      dockerfile: src/OnlineCinema.Web/Containerfile
+    container_name: oc_v3_frontend
+    restart: unless-stopped
+    ports:
+      - "3000:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - app_net
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/ || exit 1"]
+      interval: 10s
+      timeout: 4s
+      retries: 5
+
+volumes:
+  oc_v3_pgdata:
+  oc_v3_uploads:
+  oc_v3_imgcache:
+  oc_v3_dpkeys:
+  oc_v3_mediasource:
+
+networks:
+  app_net:
+    driver: bridge
+  playback_net:
+    driver: bridge
