@@ -114,31 +114,89 @@ function PlayerRuntimeOverlay({
 }) {
   const currentTime = usePlayer((s) => s.currentTime ?? 0);
   const duration = usePlayer((s) => s.duration ?? 0);
+  const paused = usePlayer((s) => s.paused ?? true);
   const seek = usePlayer((s) => s.seek);
 
   const restoredRef = useRef(false);
   const lastSavedRef = useRef(0);
+  const prevPausedRef = useRef(true);
+  const latestTimeRef = useRef(0);
+  const latestDurationRef = useRef(0);
+  const onProgressRef = useRef(onProgress);
+
+  useEffect(() => {
+    latestTimeRef.current = currentTime;
+    latestDurationRef.current = duration;
+    onProgressRef.current = onProgress;
+  }, [currentTime, duration, onProgress]);
 
   useEffect(() => {
     if (
-      !restoredRef.current &&
-      initialTimeSeconds > 5 &&
-      duration > 0 &&
-      initialTimeSeconds < duration - 10
+      restoredRef.current ||
+      initialTimeSeconds < 3 ||
+      duration <= 0 ||
+      initialTimeSeconds >= duration - 5
     ) {
-      restoredRef.current = true;
-      void seek(initialTimeSeconds);
+      return;
     }
+
+    restoredRef.current = true;
+    lastSavedRef.current = Math.floor(initialTimeSeconds);
+    void seek(initialTimeSeconds);
+
+    const retryTimer = window.setTimeout(() => {
+      if (latestTimeRef.current < initialTimeSeconds - 3) {
+        void seek(initialTimeSeconds);
+      }
+    }, 400);
+
+    return () => window.clearTimeout(retryTimer);
   }, [initialTimeSeconds, duration, seek]);
 
   useEffect(() => {
     const sec = Math.floor(currentTime);
     const dur = Math.floor(duration);
-    if (onProgress && dur > 0 && sec > 0 && Math.abs(sec - lastSavedRef.current) >= 10) {
+    if (onProgress && dur > 0 && sec >= 2 && Math.abs(sec - lastSavedRef.current) >= 5) {
       lastSavedRef.current = sec;
       onProgress(sec, dur);
     }
   }, [currentTime, duration, onProgress]);
+
+  useEffect(() => {
+    const wasPlaying = !prevPausedRef.current;
+    prevPausedRef.current = paused;
+    if (wasPlaying && paused) {
+      const sec = Math.floor(latestTimeRef.current);
+      const dur = Math.floor(latestDurationRef.current);
+      if (onProgressRef.current && dur > 0 && sec >= 2 && Math.abs(sec - lastSavedRef.current) >= 1) {
+        lastSavedRef.current = sec;
+        onProgressRef.current(sec, dur);
+      }
+    }
+  }, [paused]);
+
+  useEffect(() => {
+    const flush = () => {
+      const sec = Math.floor(latestTimeRef.current);
+      const dur = Math.floor(latestDurationRef.current);
+      if (onProgressRef.current && dur > 0 && sec >= 2 && Math.abs(sec - lastSavedRef.current) >= 1) {
+        lastSavedRef.current = sec;
+        onProgressRef.current(sec, dur);
+      }
+    };
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        flush();
+      }
+    };
+
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      flush();
+    };
+  }, []);
 
   const showSkipIntro =
     Boolean(skipMarkers?.available && skipMarkers.introStart != null && skipMarkers.introEnd != null) &&

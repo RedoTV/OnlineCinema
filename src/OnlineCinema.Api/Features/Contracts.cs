@@ -93,6 +93,14 @@ public sealed record SeasonDto(
     int EpisodeCount,
     List<EpisodeDto> Episodes);
 
+public sealed record PlaybackProgressDto(
+    int? EpisodeId,
+    int? SeasonNumber,
+    int? EpisodeNumber,
+    int PositionSeconds,
+    int DurationSeconds,
+    DateTimeOffset UpdatedAt);
+
 public sealed record TitleDetailDto(
     int Id,
     int? TmdbId,
@@ -135,7 +143,8 @@ public sealed record TitleDetailDto(
     List<CreditDto> Credits,
     List<SeasonDto> Seasons,
     string? MyStatus,
-    int? MyRating);
+    int? MyRating,
+    PlaybackProgressDto? MyProgress = null);
 
 public sealed record PagedResponse<T>(
     List<T> Items,

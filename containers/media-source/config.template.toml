@@ -60,8 +60,8 @@ enabled = false
 host = 'https://api.anilibria.app'
 
 [online.anilibria]
-enable = false
-enabled = false
+enable = true
+enabled = true
 host = 'https://anilibria.top'
 
 [online.animebesst]
@@ -91,8 +91,8 @@ enabled = false
 host = 'https://animeon.club'
 
 [online.animevost]
-enable = false
-enabled = false
+enable = true
+enabled = true
 host = 'https://animevost.org'
 
 [online.ashdi]
@@ -115,8 +115,8 @@ enabled = false
 host = 'https://coldcdn.xyz'
 
 [online.cdnvideohub]
-enable = false
-enabled = false
+enable = true
+enabled = true
 host = 'https://plapi.cdnvideohub.com'
 
 [online.collaps]
@@ -218,8 +218,8 @@ enabled = true
 host = 'https://kinovibe.vip'
 
 [online.kinoukr]
-enable = false
-enabled = false
+enable = true
+enabled = true
 host = 'https://kinoukr.com'
 lookup_host = 'http://194.246.82.144'
 
@@ -365,8 +365,8 @@ enable = false
 enabled = false
 
 [online.vk_movie]
-enable = false
-enabled = false
+enable = true
+enabled = true
 host = 'https://api.vkvideo.ru'
 token_url = 'https://login.vk.com/?act=get_anonym_token'
 
@@ -378,8 +378,8 @@ token = ''
 
 [online.zetflix]
 cdn = ''
-enable = true
-enabled = true
+enable = false
+enabled = false
 hls = true
 host = 'https://go.zet-flix.online'
 stream_proxy = true

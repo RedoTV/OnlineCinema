@@ -351,13 +351,71 @@ public sealed class LibraryService(CinemaDbContext db)
         await db.SaveChangesAsync(ct);
     }
 
-    public async Task SavePlaybackProgressAsync(int userId, int titleId, int? episodeId, int positionSeconds, int durationSeconds, CancellationToken ct)
+    public async Task SavePlaybackProgressAsync(
+        int userId,
+        int titleId,
+        int? episodeId,
+        int? seasonNumber,
+        int? episodeNumber,
+        int positionSeconds,
+        int durationSeconds,
+        CancellationToken ct)
     {
         if (!await db.Titles.AnyAsync(t => t.Id == titleId, ct))
             throw new KeyNotFoundException("Тайтл не найден.");
 
-        var existing = await db.PlaybackProgresses
-            .SingleOrDefaultAsync(p => p.UserId == userId && p.TitleId == titleId && p.EpisodeId == episodeId, ct);
+        if (!episodeId.HasValue && seasonNumber.HasValue && episodeNumber.HasValue)
+        {
+            episodeId = await db.Episodes
+                .AsNoTracking()
+                .Where(e => e.Season.TitleId == titleId &&
+                            e.Season.SeasonNumber == seasonNumber.Value &&
+                            e.EpisodeNumber == episodeNumber.Value)
+                .Select(e => (int?)e.Id)
+                .FirstOrDefaultAsync(ct);
+        }
+        else if (episodeId.HasValue && (!seasonNumber.HasValue || !episodeNumber.HasValue))
+        {
+            var epInfo = await db.Episodes
+                .AsNoTracking()
+                .Where(e => e.Id == episodeId.Value && e.Season.TitleId == titleId)
+                .Select(e => new { e.Season.SeasonNumber, e.EpisodeNumber })
+                .FirstOrDefaultAsync(ct);
+            if (epInfo is not null)
+            {
+                seasonNumber ??= epInfo.SeasonNumber;
+                episodeNumber ??= epInfo.EpisodeNumber;
+            }
+        }
+
+        PlaybackProgress? existing;
+        if (episodeId.HasValue)
+        {
+            existing = await db.PlaybackProgresses
+                .OrderByDescending(p => p.Id)
+                .FirstOrDefaultAsync(p => p.UserId == userId && p.TitleId == titleId && p.EpisodeId == episodeId.Value, ct);
+        }
+        else if (seasonNumber.HasValue && episodeNumber.HasValue)
+        {
+            existing = await db.PlaybackProgresses
+                .OrderByDescending(p => p.Id)
+                .FirstOrDefaultAsync(p =>
+                    p.UserId == userId &&
+                    p.TitleId == titleId &&
+                    p.SeasonNumber == seasonNumber.Value &&
+                    p.EpisodeNumber == episodeNumber.Value, ct);
+        }
+        else
+        {
+            existing = await db.PlaybackProgresses
+                .OrderByDescending(p => p.Id)
+                .FirstOrDefaultAsync(p =>
+                    p.UserId == userId &&
+                    p.TitleId == titleId &&
+                    p.EpisodeId == null &&
+                    p.SeasonNumber == null &&
+                    p.EpisodeNumber == null, ct);
+        }
 
         if (existing is null)
         {
@@ -366,6 +424,8 @@ public sealed class LibraryService(CinemaDbContext db)
                 UserId = userId,
                 TitleId = titleId,
                 EpisodeId = episodeId,
+                SeasonNumber = seasonNumber,
+                EpisodeNumber = episodeNumber,
                 PositionSeconds = Math.Max(0, positionSeconds),
                 DurationSeconds = Math.Max(0, durationSeconds),
                 UpdatedAt = DateTimeOffset.UtcNow
@@ -373,6 +433,9 @@ public sealed class LibraryService(CinemaDbContext db)
         }
         else
         {
+            existing.EpisodeId ??= episodeId;
+            existing.SeasonNumber = seasonNumber ?? existing.SeasonNumber;
+            existing.EpisodeNumber = episodeNumber ?? existing.EpisodeNumber;
             existing.PositionSeconds = Math.Max(0, positionSeconds);
             existing.DurationSeconds = Math.Max(0, durationSeconds);
             existing.UpdatedAt = DateTimeOffset.UtcNow;
@@ -381,28 +444,40 @@ public sealed class LibraryService(CinemaDbContext db)
         await db.SaveChangesAsync(ct);
     }
 
-    public async Task<List<ContinueWatchingDto>> GetContinueWatchingAsync(int userId, CancellationToken ct)
+    public async Task RemovePlaybackProgressAsync(int userId, int titleId, CancellationToken ct)
     {
         var rows = await db.PlaybackProgresses
+            .Where(p => p.UserId == userId && p.TitleId == titleId)
+            .ToListAsync(ct);
+        if (rows.Count == 0) return;
+        db.PlaybackProgresses.RemoveRange(rows);
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task<List<ContinueWatchingDto>> GetContinueWatchingAsync(int userId, CancellationToken ct)
+    {
+        var rows = (await db.PlaybackProgresses
             .AsNoTracking()
             .Where(p => p.UserId == userId && p.PositionSeconds > 0)
             .Include(p => p.Title)
             .Include(p => p.Episode).ThenInclude(e => e!.Season)
+            .ToListAsync(ct))
             .OrderByDescending(p => p.UpdatedAt)
-            .Take(12)
-            .ToListAsync(ct);
+            .ToList();
 
         return rows
             .GroupBy(r => r.TitleId)
             .Select(g => g.First())
+            .Where(p => !(p.Title.Kind == TitleKind.Movie && p.DurationSeconds > 60 && p.PositionSeconds >= p.DurationSeconds * 0.96))
+            .Take(12)
             .Select(p => new ContinueWatchingDto(
                 p.TitleId,
                 p.Title.Kind == TitleKind.Series ? "series" : "movie",
                 p.Title.TitleRu,
                 MediaUrlHelper.ToDisplayUrl(p.Title.PosterUrl),
                 p.EpisodeId,
-                p.Episode?.Season.SeasonNumber,
-                p.Episode?.EpisodeNumber,
+                p.SeasonNumber ?? p.Episode?.Season.SeasonNumber,
+                p.EpisodeNumber ?? p.Episode?.EpisodeNumber,
                 p.Episode?.Name,
                 p.PositionSeconds,
                 p.DurationSeconds,

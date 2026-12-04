@@ -66,6 +66,7 @@ public sealed class CatalogSyncService(
             await RunBulkBootstrapIfNeededAsync(stoppingToken);
             using var scope = scopeFactory.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<CinemaDbContext>();
+            await UnpublishUnwatchableStubsAsync(db, logger, stoppingToken);
             await EnsureInitialArticlesAsync(db, logger, stoppingToken);
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -119,8 +120,8 @@ public sealed class CatalogSyncService(
         // 5 pages popular movies (250) + 3 pages popular TV (150) + 2 pages top rated KP classics (100) = ~10 API calls
         var batches = new (TitleKind Kind, string Sort, int? MinVotes, int Pages)[]
         {
-            (TitleKind.Movie, "popularity", null, 5),
-            (TitleKind.Series, "popularity", null, 3),
+            (TitleKind.Movie, "popularity", 1000, 5),
+            (TitleKind.Series, "popularity", 300, 3),
             (TitleKind.Movie, "kinopoisk", 50000, 2)
         };
 
@@ -164,6 +165,28 @@ public sealed class CatalogSyncService(
 
         logger.LogInformation("Bulk KinoAPI bootstrap complete: +{Imported} new/updated titles.", imported);
         return imported;
+    }
+
+    public static async Task<int> UnpublishUnwatchableStubsAsync(CinemaDbContext db, ILogger logger, CancellationToken ct)
+    {
+        var stubs = await db.Titles
+            .Where(t =>
+                t.Source == TitleSource.KinoApi &&
+                !t.ManualOverride &&
+                t.IsPublished &&
+                t.KinopoiskId == null &&
+                t.CustomVideoPath == null &&
+                t.CustomHlsPlaylistPath == null)
+            .ToListAsync(ct);
+
+        if (stubs.Count == 0) return 0;
+
+        foreach (var s in stubs)
+            s.IsPublished = false;
+
+        await db.SaveChangesAsync(ct);
+        logger.LogInformation("Unpublished {Count} unwatchable no-KinopoiskId stub titles.", stubs.Count);
+        return stubs.Count;
     }
 
     public static async Task EnsureInitialArticlesAsync(CinemaDbContext db, ILogger logger, CancellationToken ct)

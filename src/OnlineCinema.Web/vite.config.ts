@@ -10,7 +10,7 @@ export default defineConfig({
         manualChunks: {
           vendor: ['react', 'react-dom', 'react-router-dom', '@tanstack/react-query'],
           charts: ['recharts'],
-          player: ['@videojs/react', '@videojs/hlsjs-video', '@videojs/youtube-video'],
+          player: ['@videojs/react', '@videojs/hlsjs-video'],
           editor: ['@tiptap/react', '@tiptap/starter-kit', '@tiptap/extension-link', 'dompurify'],
           motion: ['motion'],
         },

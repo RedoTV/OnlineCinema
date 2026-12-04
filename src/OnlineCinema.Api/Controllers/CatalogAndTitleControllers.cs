@@ -40,11 +40,12 @@ public sealed class CatalogController(CatalogService catalog) : ControllerBase
         [FromQuery] string? sort = null,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 30,
+        [FromQuery] bool includeAll = false,
         CancellationToken ct = default)
     {
         return Ok(await catalog.BrowseUnifiedAsync(
             scope, q, kind, genre, country, yearFrom, yearTo, minRating, sort, page, pageSize,
-            User.GetUserId(), User.IsStaff(), ct));
+            User.GetUserId(), User.IsStaff(), includeAll, ct));
     }
 
     [HttpGet("titles")]
@@ -64,7 +65,7 @@ public sealed class CatalogController(CatalogService catalog) : ControllerBase
     {
         return Ok(await catalog.QueryLocalTitlesAsync(
             q, kind, genre, country, yearFrom, yearTo, minRating, source, sort, page, pageSize,
-            User.GetUserId(), includeUnpublished: User.IsStaff(), ct));
+            User.GetUserId(), includeUnpublished: User.IsStaff(), includeAll: User.IsStaff(), ct));
     }
 
     [EnableRateLimiting("search"), HttpGet("suggest")]

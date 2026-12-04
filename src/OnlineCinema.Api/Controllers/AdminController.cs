@@ -118,6 +118,20 @@ public sealed class AdminController(AdminService admin, CatalogService catalog, 
         catch (ArgumentException ex) { return BadRequest(new { message = ex.Message }); }
     }
 
+    [HttpPost("titles/{id:int}/backdrop")]
+    [RequestSizeLimit(20 * 1024 * 1024)]
+    public async Task<IActionResult> UploadBackdrop(int id, IFormFile file, CancellationToken ct)
+    {
+        if (file is null) return BadRequest(new { message = "Файл не передан." });
+        try
+        {
+            var url = await admin.UploadTitleBackdropAsync(id, file, ct);
+            return Ok(new { backdropUrl = url });
+        }
+        catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
+        catch (ArgumentException ex) { return BadRequest(new { message = ex.Message }); }
+    }
+
     [HttpPost("titles/{id:int}/video")]
     [RequestSizeLimit(2_147_483_648)]
     [RequestFormLimits(MultipartBodyLengthLimit = 2_147_483_648)]

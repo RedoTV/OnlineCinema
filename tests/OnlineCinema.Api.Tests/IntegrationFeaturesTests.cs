@@ -209,4 +209,36 @@ public sealed class IntegrationFeaturesTests : IDisposable
         var media = new LocalMediaService(cfg);
         Assert.Throws<ArgumentException>(() => media.ResolveSafePath("../../etc/passwd"));
     }
+
+    [Fact]
+    public async Task PlaybackProgress_PersistsSeasonEpisodeAndRestoresOnDetail()
+    {
+        var user = new User { Username = "viewer", Email = "viewer@test.local", DisplayName = "Viewer", PasswordHash = PasswordHasher.Hash("StrongPass123!"), Role = UserRole.User };
+        _db.Users.Add(user);
+        var series = new Title { TitleRu = "Тест сериал", Kind = TitleKind.Series, Source = TitleSource.KinoApi, KinopoiskId = 77777, ReleaseYear = 2022 };
+        _db.Titles.Add(series);
+        await _db.SaveChangesAsync();
+
+        var library = new LibraryService(_db);
+        var kino = new FakeKinoApiClient();
+        var catalog = new CatalogService(_db, kino, NullLogger<CatalogService>.Instance);
+
+        await library.SavePlaybackProgressAsync(user.Id, series.Id, null, 2, 7, 195, 2600, CancellationToken.None);
+
+        var detail = await catalog.GetTitleDetailAsync(series.Id, user.Id, CancellationToken.None);
+        Assert.NotNull(detail?.MyProgress);
+        Assert.Equal(2, detail!.MyProgress!.SeasonNumber);
+        Assert.Equal(7, detail.MyProgress.EpisodeNumber);
+        Assert.Equal(195, detail.MyProgress.PositionSeconds);
+
+        var cont = await library.GetContinueWatchingAsync(user.Id, CancellationToken.None);
+        Assert.Single(cont);
+        Assert.Equal(2, cont[0].SeasonNumber);
+        Assert.Equal(7, cont[0].EpisodeNumber);
+        Assert.Equal(195, cont[0].PositionSeconds);
+
+        await library.RemovePlaybackProgressAsync(user.Id, series.Id, CancellationToken.None);
+        var contAfter = await library.GetContinueWatchingAsync(user.Id, CancellationToken.None);
+        Assert.Empty(contAfter);
+    }
 }

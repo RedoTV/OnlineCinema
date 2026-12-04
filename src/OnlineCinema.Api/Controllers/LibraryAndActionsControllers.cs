@@ -7,7 +7,13 @@ namespace OnlineCinema.Api.Controllers;
 public sealed record SetStatusRequest(string Status);
 public sealed record SetRatingRequest(int Score);
 public sealed record AddCommentRequest(int? ParentId, string Body, bool IsSpoiler);
-public sealed record SaveProgressRequest(int TitleId, int? EpisodeId, int PositionSeconds, int DurationSeconds);
+public sealed record SaveProgressRequest(
+    int TitleId,
+    int? EpisodeId,
+    int? SeasonNumber,
+    int? EpisodeNumber,
+    int PositionSeconds,
+    int DurationSeconds);
 
 [ApiController, Authorize, Route("api/library")]
 public sealed class LibraryController(LibraryService library) : ControllerBase
@@ -142,10 +148,27 @@ public sealed class PlaybackController(LibraryService library) : ControllerBase
         if (!userId.HasValue) return Unauthorized();
         try
         {
-            await library.SavePlaybackProgressAsync(userId.Value, req.TitleId, req.EpisodeId, req.PositionSeconds, req.DurationSeconds, ct);
+            await library.SavePlaybackProgressAsync(
+                userId.Value,
+                req.TitleId,
+                req.EpisodeId,
+                req.SeasonNumber,
+                req.EpisodeNumber,
+                req.PositionSeconds,
+                req.DurationSeconds,
+                ct);
             return NoContent();
         }
         catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
+    }
+
+    [HttpDelete("progress/{titleId:int}")]
+    public async Task<IActionResult> RemoveProgress(int titleId, CancellationToken ct)
+    {
+        var userId = User.GetUserId();
+        if (!userId.HasValue) return Unauthorized();
+        await library.RemovePlaybackProgressAsync(userId.Value, titleId, ct);
+        return NoContent();
     }
 
     [HttpGet("continue")]

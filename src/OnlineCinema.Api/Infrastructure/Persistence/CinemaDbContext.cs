@@ -332,6 +332,9 @@ public sealed class CinemaDbContext(DbContextOptions<CinemaDbContext> options) :
                 CONSTRAINT "PK_SelectionRoomParticipants" PRIMARY KEY ("Id"),
                 CONSTRAINT "FK_SelectionRoomParticipants_SelectionRooms_RoomId" FOREIGN KEY ("RoomId") REFERENCES "SelectionRooms" ("Id") ON DELETE CASCADE
             );
+
+            ALTER TABLE "PlaybackProgresses" ADD COLUMN IF NOT EXISTS "SeasonNumber" integer NULL;
+            ALTER TABLE "PlaybackProgresses" ADD COLUMN IF NOT EXISTS "EpisodeNumber" integer NULL;
             """;
 
         var conn = Database.GetDbConnection();

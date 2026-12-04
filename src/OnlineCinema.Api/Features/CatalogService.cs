@@ -91,7 +91,8 @@ public sealed class CatalogService(
         int pageSize,
         int? currentUserId,
         bool includeUnpublished,
-        CancellationToken ct)
+        bool includeAll = false,
+        CancellationToken ct = default)
     {
         page = Math.Max(1, page);
         pageSize = Math.Clamp(pageSize, 1, 50);
@@ -103,7 +104,7 @@ public sealed class CatalogService(
             var srcFilter = scope.Equals("manual", StringComparison.OrdinalIgnoreCase) ? "manual" : null;
             return await QueryLocalTitlesAsync(
                 q, kind, genre, country, yearFrom, yearTo, minRating, srcFilter, sort, page, pageSize,
-                currentUserId, includeUnpublished, ct);
+                currentUserId, includeUnpublished, includeAll, ct);
         }
 
         // Unified infinite stream powered by KinoAPI + local DB enrichment & manual card injection
@@ -115,9 +116,11 @@ public sealed class CatalogService(
         };
 
         KinoPagedResult<KinoTitleCard> remote;
+        List<KinoTitleCard> remoteItems;
         if (!string.IsNullOrWhiteSpace(q))
         {
             remote = await kinoApi.SearchTitlesAsync(q, kKind, page, pageSize, ct);
+            remoteItems = remote.Items;
         }
         else
         {
@@ -128,18 +131,28 @@ public sealed class CatalogService(
                 "newest" => "updated",
                 _ => "popularity"
             };
+            int? minVotes = !includeAll ? (minRating.HasValue ? 200 : 500) : null;
             remote = await kinoApi.BrowseTitlesAsync(
-                kKind, genre, country, yearFrom, yearTo, minRating, null, kinoSort, page, pageSize, ct);
+                kKind, genre, country, yearFrom, yearTo, minRating, minVotes, kinoSort, page, pageSize, ct);
+            if (!includeAll)
+            {
+                var watchable = remote.Items.Where(IsWatchableCatalogCard).ToList();
+                remoteItems = watchable.Count > 0 ? watchable : remote.Items;
+            }
+            else
+            {
+                remoteItems = remote.Items;
+            }
         }
 
-        var enriched = await EnrichCardsAsync(remote.Items, currentUserId, ct);
+        var enriched = await EnrichCardsAsync(remoteItems, currentUserId, ct);
 
         // On page 1, inject matching manual editorial cards at the top if they match filters
         if (page == 1)
         {
             var manual = await QueryLocalTitlesAsync(
                 q, kind, genre, country, yearFrom, yearTo, minRating, "manual", sort, 1, 6,
-                currentUserId, includeUnpublished, ct);
+                currentUserId, includeUnpublished, true, ct);
             if (manual.Items.Count > 0)
             {
                 var seenIds = enriched.Where(x => x.LocalId.HasValue).Select(x => x.LocalId!.Value).ToHashSet();
@@ -166,7 +179,8 @@ public sealed class CatalogService(
         int pageSize,
         int? currentUserId,
         bool includeUnpublished,
-        CancellationToken ct)
+        bool includeAll = false,
+        CancellationToken ct = default)
     {
         page = Math.Max(1, page);
         pageSize = Math.Clamp(pageSize, 1, 60);
@@ -179,6 +193,17 @@ public sealed class CatalogService(
 
         if (!includeUnpublished)
             query = query.Where(t => t.IsPublished);
+
+        if (!includeAll && !includeUnpublished && string.IsNullOrWhiteSpace(q) &&
+            !string.Equals(source, "manual", StringComparison.OrdinalIgnoreCase))
+        {
+            query = query.Where(t =>
+                t.Source == TitleSource.Manual ||
+                t.ManualOverride ||
+                t.KinopoiskId != null ||
+                t.CustomVideoPath != null ||
+                t.CustomHlsPlaylistPath != null);
+        }
 
         if (!string.IsNullOrWhiteSpace(q))
         {
@@ -316,7 +341,7 @@ public sealed class CatalogService(
 
     public async Task<LiveSearchResponse> LiveSearchAsync(string q, string? kind, int? currentUserId, CancellationToken ct)
     {
-        var local = await QueryLocalTitlesAsync(q, kind, null, null, null, null, null, null, "rating", 1, 12, currentUserId, false, ct);
+        var local = await QueryLocalTitlesAsync(q, kind, null, null, null, null, null, null, "rating", 1, 12, currentUserId, false, true, ct);
         if (!kinoApi.IsConfigured || string.IsNullOrWhiteSpace(q))
             return new(local.Items, [], kinoApi.IsConfigured);
 
@@ -335,7 +360,13 @@ public sealed class CatalogService(
     public async Task<PagedResponse<TitleSummaryDto>> GetCollectionAsync(string slug, int page, int limit, int? currentUserId, CancellationToken ct)
     {
         var remote = await kinoApi.GetCollectionAsync(slug, page, limit, ct);
-        var enriched = await EnrichCardsAsync(remote.Items, currentUserId, ct);
+        var sourceItems = remote.Items;
+        if (slug.Equals("latest", StringComparison.OrdinalIgnoreCase))
+        {
+            var watchable = sourceItems.Where(IsWatchableCatalogCard).ToList();
+            if (watchable.Count >= 6) sourceItems = watchable;
+        }
+        var enriched = await EnrichCardsAsync(sourceItems, currentUserId, ct);
         return new(enriched, remote.Total, remote.Page, remote.Limit, remote.HasNext);
     }
 
@@ -357,9 +388,20 @@ public sealed class CatalogService(
         var from = DateTimeOffset.UtcNow.AddDays(-7).ToString("yyyy-MM-dd");
         var to = DateTimeOffset.UtcNow.AddDays(60).ToString("yyyy-MM-dd");
         var remote = await kinoApi.GetCalendarAsync(from, to, k, limit, ct);
-        var enriched = await EnrichCardsAsync(remote.Items, currentUserId, ct);
+        var sourceItems = remote.Items;
+        var watchable = sourceItems.Where(IsWatchableCatalogCard).ToList();
+        if (watchable.Count >= 6) sourceItems = watchable;
+        var enriched = await EnrichCardsAsync(sourceItems, currentUserId, ct);
         return new(enriched, remote.Total, 1, limit, false);
     }
+
+    private static bool IsWatchableCatalogCard(KinoTitleCard c) =>
+        c.KinopoiskId.HasValue ||
+        (c.KinopoiskRating.HasValue && c.KinopoiskRating.Value > 0m) ||
+        (HasCyrillic(c.TitleRu) && (c.ImdbRating ?? c.TmdbRating ?? 0m) >= 5.5m);
+
+    private static bool HasCyrillic(string? text) =>
+        !string.IsNullOrEmpty(text) && text.Any(ch => ch is >= '\u0400' and <= '\u04FF');
 
     public async Task<List<TitleSummaryDto>> GetSimilarTitlesAsync(int titleId, int? currentUserId, CancellationToken ct)
     {
@@ -494,6 +536,7 @@ public sealed class CatalogService(
 
         string? myStatus = null;
         int? myRating = null;
+        PlaybackProgressDto? myProgress = null;
         if (currentUserId.HasValue)
         {
             var entry = await db.UserLibraryEntries.AsNoTracking()
@@ -503,9 +546,26 @@ public sealed class CatalogService(
             var rating = await db.UserRatings.AsNoTracking()
                 .SingleOrDefaultAsync(x => x.UserId == currentUserId.Value && x.TitleId == id, ct);
             myRating = rating?.Score;
+
+            var progress = (await db.PlaybackProgresses.AsNoTracking()
+                .Where(p => p.UserId == currentUserId.Value && p.TitleId == id && p.PositionSeconds > 0)
+                .Include(p => p.Episode).ThenInclude(e => e!.Season)
+                .ToListAsync(ct))
+                .OrderByDescending(p => p.UpdatedAt)
+                .FirstOrDefault();
+            if (progress is not null)
+            {
+                myProgress = new PlaybackProgressDto(
+                    progress.EpisodeId,
+                    progress.SeasonNumber ?? progress.Episode?.Season.SeasonNumber,
+                    progress.EpisodeNumber ?? progress.Episode?.EpisodeNumber,
+                    progress.PositionSeconds,
+                    progress.DurationSeconds,
+                    progress.UpdatedAt);
+            }
         }
 
-        return ToDetail(title, myStatus, myRating);
+        return ToDetail(title, myStatus, myRating, myProgress);
     }
 
     public async Task<int> UpsertCardsBulkAsync(IReadOnlyList<KinoTitleCard> cards, CancellationToken ct)
@@ -1054,7 +1114,7 @@ public sealed class CatalogService(
         t.IsFeatured,
         myStatus);
 
-    public static TitleDetailDto ToDetail(Title t, string? myStatus, int? myRating) => new(
+    public static TitleDetailDto ToDetail(Title t, string? myStatus, int? myRating, PlaybackProgressDto? myProgress = null) => new(
         t.Id,
         t.TmdbId,
         t.KinopoiskId,
@@ -1131,7 +1191,8 @@ public sealed class CatalogService(
                     .ToList()))
             .ToList(),
         myStatus,
-        myRating);
+        myRating,
+        myProgress);
 
     private async Task<Title?> FindByExternalIdAsync(string source, string externalId, TitleKind? kindHint, CancellationToken ct)
     {

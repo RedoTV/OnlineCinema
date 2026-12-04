@@ -18,6 +18,7 @@ export function CatalogPage() {
   const [country, setCountry] = useState(searchParams.get('country') ?? '');
   const [minRating, setMinRating] = useState(searchParams.get('minRating') ?? '');
   const [sort, setSort] = useState(searchParams.get('sort') ?? 'popularity');
+  const [onlyWatchable, setOnlyWatchable] = useState(searchParams.get('includeAll') !== 'true');
 
   const { ref: loadMoreRef, inView } = useInView({ rootMargin: '420px' });
 
@@ -27,7 +28,7 @@ export function CatalogPage() {
   });
 
   const browseQuery = useInfiniteQuery({
-    queryKey: ['catalog-browse', scope, q, kind, genre, country, minRating, sort],
+    queryKey: ['catalog-browse', scope, q, kind, genre, country, minRating, sort, onlyWatchable],
     initialPageParam: 1,
     queryFn: ({ pageParam }) =>
       cinemaApi.browseCatalog({
@@ -38,6 +39,7 @@ export function CatalogPage() {
         country: country || undefined,
         minRating: minRating || undefined,
         sort,
+        includeAll: !onlyWatchable ? 'true' : undefined,
         page: pageParam,
         pageSize: 30,
       }),
@@ -204,6 +206,16 @@ export function CatalogPage() {
               Сбросить фильтры
             </button>
           )}
+
+          <label className="ml-auto inline-flex items-center gap-2 text-xs text-[var(--ink-secondary)] cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={onlyWatchable}
+              onChange={(e) => setOnlyWatchable(e.target.checked)}
+              className="accent-[var(--accent)]"
+            />
+            Только с доступным просмотром
+          </label>
         </div>
       </div>
 

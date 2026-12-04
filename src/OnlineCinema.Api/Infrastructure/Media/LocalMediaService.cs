@@ -19,15 +19,18 @@ public sealed class LocalMediaService(IConfiguration configuration)
 
     public string UploadsRoot => Path.GetFullPath(configuration["Storage:UploadsPath"] ?? "/app/uploads");
 
-    public async Task<string> SavePosterAsync(IFormFile file, CancellationToken ct)
+    public Task<string> SavePosterAsync(IFormFile file, CancellationToken ct) =>
+        SaveImageAsync(file, "posters", ct);
+
+    public async Task<string> SaveImageAsync(IFormFile file, string folder, CancellationToken ct)
     {
         var ext = Path.GetExtension(file.FileName).ToLowerInvariant();
         if (ext is not (".jpg" or ".jpeg" or ".png" or ".webp" or ".avif"))
             throw new ArgumentException("Поддерживаются только изображения JPG, PNG, WebP и AVIF.");
         if (file.Length is <= 0 or > 15 * 1024 * 1024)
-            throw new ArgumentException("Размер постера должен быть от 1 байта до 15 МБ.");
+            throw new ArgumentException("Размер изображения должен быть от 1 байта до 15 МБ.");
 
-        var rel = $"posters/{Guid.NewGuid():N}{ext}";
+        var rel = $"{folder.Trim('/')}/{Guid.NewGuid():N}{ext}";
         var full = ResolveSafePath(rel);
         Directory.CreateDirectory(Path.GetDirectoryName(full)!);
         await using var fs = File.Create(full);

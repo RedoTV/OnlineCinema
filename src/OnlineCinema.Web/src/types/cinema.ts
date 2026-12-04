@@ -77,6 +77,15 @@ export interface SeasonItem {
   episodes: EpisodeItem[];
 }
 
+export interface PlaybackProgressInfo {
+  episodeId: number | null;
+  seasonNumber: number | null;
+  episodeNumber: number | null;
+  positionSeconds: number;
+  durationSeconds: number;
+  updatedAt: string;
+}
+
 export interface TitleDetail {
   id: number;
   tmdbId: number | null;
@@ -120,6 +129,7 @@ export interface TitleDetail {
   seasons: SeasonItem[];
   myStatus: LibraryStatus | null;
   myRating: number | null;
+  myProgress?: PlaybackProgressInfo | null;
 }
 
 export interface PagedResponse<T> {

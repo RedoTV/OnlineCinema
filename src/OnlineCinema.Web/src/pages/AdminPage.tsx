@@ -1,8 +1,7 @@
-import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  ArrowSquareOut,
   ArrowsClockwise,
   CaretLeft,
   CaretRight,
@@ -11,18 +10,22 @@ import {
   EyeSlash,
   MagnifyingGlass,
   PencilSimple,
-  Plus,
   Trash,
-  UploadSimple,
-  VideoCamera,
 } from '@phosphor-icons/react';
 import { toast } from 'sonner';
 import { cinemaApi, extractErrorMessage } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { RichEditor } from '../components/RichEditor';
 import { PosterImage } from '../components/PosterImage';
+import { AdminTitleStudio } from '../components/admin/AdminTitleStudio';
+import {
+  detailToFormState,
+  EMPTY_TITLE_FORM,
+  type TitleFormState,
+} from '../components/admin/adminTitleForm';
+import { MediaDropzone } from '../components/admin/MediaDropzone';
 import { formatRuDate } from '../utils/date';
-import type { AdminTitleRow, EpisodeItem, TitleDetail, TitleSummary } from '../types/cinema';
+import type { AdminTitleRow, TitleDetail, TitleSummary } from '../types/cinema';
 
 type AdminTab = 'sync' | 'manual' | 'articles' | 'directories' | 'moderation';
 
@@ -62,28 +65,6 @@ interface SyncStatusDto {
   };
 }
 
-const EMPTY_FORM = {
-  kind: 'movie',
-  titleRu: '',
-  titleOriginal: '',
-  tagline: '',
-  shortDescription: '',
-  description: '',
-  releaseYear: '2026',
-  runtimeMinutes: '115',
-  ageRating: '16+',
-  posterUrl: '',
-  backdropUrl: '',
-  trailerYoutubeId: '',
-  externalPlayerUrl: '',
-  kinopoiskRating: '',
-  imdbRating: '',
-  genresText: 'драма, триллер',
-  countriesText: 'Россия',
-  isPublished: true,
-  isFeatured: false,
-};
-
 export function AdminPage() {
   const { user } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -106,25 +87,16 @@ export function AdminPage() {
 
   // Manual CRUD & Series Editor
   const [editingId, setEditingId] = useState<number | null>(null);
-  const [form, setForm] = useState(EMPTY_FORM);
+  const [form, setForm] = useState<TitleFormState>(EMPTY_TITLE_FORM);
   const [selectedTitleDetail, setSelectedTitleDetail] = useState<TitleDetail | null>(null);
-  const [seasonNumber, setSeasonNumber] = useState('1');
-  const [seasonName, setSeasonName] = useState('Сезон 1');
-  const [episodeSeasonId, setEpisodeSeasonId] = useState<number | null>(null);
-  const [episodeNum, setEpisodeNum] = useState('1');
-  const [episodeName, setEpisodeName] = useState('');
-  const [episodeRuntime, setEpisodeRuntime] = useState('');
-  const [batchEpCount, setBatchEpCount] = useState('5');
-  const [editingEpId, setEditingEpId] = useState<number | null>(null);
-  const [editEpName, setEditEpName] = useState('');
-  const [editEpNum, setEditEpNum] = useState('1');
-  const [editEpRuntime, setEditEpRuntime] = useState('');
 
   // Articles CRUD
   const [articleId, setArticleId] = useState<number | null>(null);
   const [artTitle, setArtTitle] = useState('');
   const [artSummary, setArtSummary] = useState('');
   const [artCategory, setArtCategory] = useState('editorial');
+  const [artCoverUrl, setArtCoverUrl] = useState<string | null>(null);
+  const [artCoverProgress, setArtCoverProgress] = useState<number | null>(null);
   const [artHtml, setArtHtml] = useState('<p>Текст редакционного материала…</p>');
   const [artPublished, setArtPublished] = useState(true);
   const [artLinkedIds, setArtLinkedIds] = useState<number[]>([]);
@@ -235,41 +207,6 @@ export function AdminPage() {
     onError: (e) => toast.error(extractErrorMessage(e)),
   });
 
-  const saveManualMutation = useMutation({
-    mutationFn: async () => {
-      const payload = {
-        kind: form.kind,
-        titleRu: form.titleRu,
-        titleOriginal: form.titleOriginal || null,
-        tagline: form.tagline || null,
-        shortDescription: form.shortDescription || null,
-        description: form.description,
-        releaseYear: form.releaseYear ? Number(form.releaseYear) : null,
-        runtimeMinutes: form.runtimeMinutes ? Number(form.runtimeMinutes) : null,
-        ageRating: form.ageRating || null,
-        posterUrl: form.posterUrl || null,
-        backdropUrl: form.backdropUrl || null,
-        trailerYoutubeId: form.trailerYoutubeId || null,
-        externalPlayerUrl: form.externalPlayerUrl || null,
-        kinopoiskRating: form.kinopoiskRating ? Number(form.kinopoiskRating) : null,
-        imdbRating: form.imdbRating ? Number(form.imdbRating) : null,
-        genres: form.genresText.split(',').map((s) => s.trim()).filter(Boolean),
-        countries: form.countriesText.split(',').map((s) => s.trim()).filter(Boolean),
-        isPublished: form.isPublished,
-        isFeatured: form.isFeatured,
-      };
-      return editingId ? cinemaApi.adminUpdateTitle(editingId, payload) : cinemaApi.adminCreateTitle(payload);
-    },
-    onSuccess: (saved) => {
-      toast.success(editingId ? `Карточка «${saved.titleRu}» обновлена` : `Создана карточка «${saved.titleRu}»`);
-      setEditingId(saved.id);
-      setSelectedTitleDetail(saved);
-      void queryClient.invalidateQueries({ queryKey: ['admin-dashboard'] });
-      void queryClient.invalidateQueries({ queryKey: ['admin-local-titles'] });
-    },
-    onError: (e) => toast.error(extractErrorMessage(e)),
-  });
-
   const saveArticleMutation = useMutation({
     mutationFn: async () => {
       const payload = {
@@ -286,6 +223,7 @@ export function AdminPage() {
     onSuccess: (saved) => {
       toast.success(articleId ? 'Статья обновлена' : 'Статья опубликована');
       setArticleId(saved.id);
+      setArtCoverUrl(saved.coverUrl);
       void queryClient.invalidateQueries({ queryKey: ['admin-articles'] });
       void queryClient.invalidateQueries({ queryKey: ['admin-dashboard'] });
     },
@@ -295,32 +233,7 @@ export function AdminPage() {
   function applyTitleDetailToForm(detail: TitleDetail) {
     setEditingId(detail.id);
     setSelectedTitleDetail(detail);
-    setForm({
-      kind: detail.kind,
-      titleRu: detail.titleRu,
-      titleOriginal: detail.titleOriginal ?? '',
-      tagline: detail.tagline ?? '',
-      shortDescription: detail.shortDescription ?? '',
-      description: detail.description ?? '',
-      releaseYear: detail.releaseYear?.toString() ?? '',
-      runtimeMinutes: detail.runtimeMinutes?.toString() ?? '',
-      ageRating: detail.ageRating ?? '',
-      posterUrl: detail.posterUrl?.startsWith('/api/media/image') ? '' : detail.posterUrl ?? '',
-      backdropUrl: detail.backdropUrl?.startsWith('/api/media/image') ? '' : detail.backdropUrl ?? '',
-      trailerYoutubeId: detail.trailerYoutubeId ?? '',
-      externalPlayerUrl: detail.externalPlayerUrl ?? '',
-      kinopoiskRating: detail.kinopoiskRating?.toString() ?? '',
-      imdbRating: detail.imdbRating?.toString() ?? '',
-      genresText: detail.genres.join(', '),
-      countriesText: detail.countries.join(', '),
-      isPublished: detail.isPublished,
-      isFeatured: detail.isFeatured,
-    });
-    const firstSeason = detail.seasons[0];
-    setEpisodeSeasonId(firstSeason?.id ?? null);
-    setSeasonNumber(String((detail.seasons.at(-1)?.seasonNumber ?? 0) + 1));
-    setSeasonName(`Сезон ${(detail.seasons.at(-1)?.seasonNumber ?? 0) + 1}`);
-    setEpisodeNum(String((firstSeason?.episodes.at(-1)?.episodeNumber ?? 0) + 1));
+    setForm(detailToFormState(detail));
     setTab('manual');
   }
 
@@ -391,52 +304,6 @@ export function AdminPage() {
       applyTitleDetailToForm(detail);
     } catch (err) {
       toast.error(extractErrorMessage(err, 'Не удалось загрузить карточку'));
-    }
-  }
-
-  async function refreshEditingDetail() {
-    if (!editingId) return;
-    const detail = await cinemaApi.getTitle(editingId);
-    setSelectedTitleDetail(detail);
-    void queryClient.invalidateQueries({ queryKey: ['admin-local-titles'] });
-  }
-
-  async function handleEpisodeVideoUpload(episodeId: number, e: ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    toast.info('Загрузка видео эпизода и постановка в очередь HLS…');
-    try {
-      const res = await cinemaApi.adminUploadEpisodeVideo(episodeId, file);
-      toast.success(`Видео эпизода загружено (${res.status})`);
-      await refreshEditingDetail();
-    } catch (err) {
-      toast.error(extractErrorMessage(err));
-    }
-  }
-
-  async function handlePosterUpload(e: ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file || !editingId) return;
-    try {
-      await cinemaApi.adminUploadPoster(editingId, file);
-      toast.success('Постер загружен');
-      setSelectedTitleDetail(await cinemaApi.getTitle(editingId));
-      void queryClient.invalidateQueries({ queryKey: ['admin-local-titles'] });
-    } catch (err) {
-      toast.error(extractErrorMessage(err));
-    }
-  }
-
-  async function handleVideoUpload(e: ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file || !editingId) return;
-    toast.info('Загрузка видео и постановка в очередь HLS…');
-    try {
-      const res = await cinemaApi.adminUploadTitleVideo(editingId, file);
-      toast.success(`Видео загружено (${res.status})`);
-      setSelectedTitleDetail(await cinemaApi.getTitle(editingId));
-    } catch (err) {
-      toast.error(extractErrorMessage(err));
     }
   }
 
@@ -633,531 +500,23 @@ export function AdminPage() {
 
       {/* TAB 2: MANUAL CATALOG */}
       {tab === 'manual' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          <div className="lg:col-span-7 surface-card p-6 space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-editorial text-xl font-semibold">
-                {editingId ? `Редактирование #${editingId}` : 'Добавить фильм или сериал вручную'}
-              </h2>
-              <div className="flex items-center gap-3">
-                {editingId && (
-                  <>
-                    <Link
-                      to={`/title/${editingId}`}
-                      className="inline-flex items-center gap-1 text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
-                    >
-                      Карточка <ArrowSquareOut size={13} />
-                    </Link>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditingId(null);
-                        setSelectedTitleDetail(null);
-                        setForm(EMPTY_FORM);
-                      }}
-                      className="text-xs font-medium text-[var(--accent)] hover:underline cursor-pointer"
-                    >
-                      Создать новый
-                    </button>
-                  </>
-                )}
-              </div>
-            </div>
-
-            {editingId && selectedTitleDetail && (
-              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3.5 flex flex-col sm:flex-row items-start sm:items-center gap-4">
-                <div className="h-20 w-14 shrink-0 overflow-hidden rounded-lg bg-[var(--bg-subtle)]">
-                  <PosterImage
-                    src={selectedTitleDetail.posterUrl}
-                    alt={selectedTitleDetail.titleRu}
-                    title={selectedTitleDetail.titleRu}
-                    kind={selectedTitleDetail.kind}
-                  />
-                </div>
-                <div className="min-w-0 flex-1 space-y-1.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-semibold text-[var(--ink-primary)] truncate">
-                      {selectedTitleDetail.titleRu}
-                    </span>
-                    <span className="rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--ink-secondary)]">
-                      {selectedTitleDetail.source === 'manual' ? 'Ручной' : 'ManualOverride'}
-                    </span>
-                    <span className="rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--ink-secondary)]">
-                      Видео: {selectedTitleDetail.customHlsUrl ? 'HLS ✓' : selectedTitleDetail.customVideoUrl ? 'MP4 ✓' : selectedTitleDetail.videoTranscodeStatus}
-                    </span>
-                  </div>
-                  <div className="flex flex-wrap gap-2 text-xs pt-1">
-                    <label className="btn-press inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 cursor-pointer hover:bg-[var(--bg-subtle)]">
-                      <UploadSimple size={14} />
-                      <span>Загрузить постер</span>
-                      <input type="file" accept="image/*" onChange={handlePosterUpload} className="hidden" />
-                    </label>
-                    {selectedTitleDetail.kind === 'movie' && (
-                      <label className="btn-press inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 cursor-pointer hover:bg-[var(--bg-subtle)]">
-                        <VideoCamera size={14} />
-                        <span>Загрузить видеофильм (MP4 → HLS)</span>
-                        <input type="file" accept="video/*" onChange={handleVideoUpload} className="hidden" />
-                      </label>
-                    )}
-                  </div>
-                </div>
-              </div>
-            )}
-
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                saveManualMutation.mutate();
-              }}
-              className="space-y-4 text-xs"
-            >
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <label className="space-y-1">
-                  <span className="font-medium text-[var(--ink-secondary)]">Тип</span>
-                  <select
-                    value={form.kind}
-                    onChange={(e) => setForm({ ...form, kind: e.target.value })}
-                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
-                  >
-                    <option value="movie">Фильм</option>
-                    <option value="series">Сериал</option>
-                  </select>
-                </label>
-                <label className="space-y-1">
-                  <span className="font-medium text-[var(--ink-secondary)]">Год выхода</span>
-                  <input
-                    type="number"
-                    value={form.releaseYear}
-                    onChange={(e) => setForm({ ...form, releaseYear: e.target.value })}
-                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm tabular-nums"
-                  />
-                </label>
-                <label className="space-y-1">
-                  <span className="font-medium text-[var(--ink-secondary)]">Длительность (мин)</span>
-                  <input
-                    type="number"
-                    value={form.runtimeMinutes}
-                    onChange={(e) => setForm({ ...form, runtimeMinutes: e.target.value })}
-                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm tabular-nums"
-                  />
-                </label>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <label className="space-y-1">
-                  <span className="font-medium text-[var(--ink-secondary)]">Название (RU) *</span>
-                  <input
-                    type="text"
-                    required
-                    value={form.titleRu}
-                    onChange={(e) => setForm({ ...form, titleRu: e.target.value })}
-                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
-                  />
-                </label>
-                <label className="space-y-1">
-                  <span className="font-medium text-[var(--ink-secondary)]">Оригинальное название</span>
-                  <input
-                    type="text"
-                    value={form.titleOriginal}
-                    onChange={(e) => setForm({ ...form, titleOriginal: e.target.value })}
-                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
-                  />
-                </label>
-              </div>
-
-              <label className="block space-y-1">
-                <span className="font-medium text-[var(--ink-secondary)]">Краткий лид</span>
-                <input
-                  type="text"
-                  value={form.shortDescription}
-                  onChange={(e) => setForm({ ...form, shortDescription: e.target.value })}
-                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
-                />
-              </label>
-
-              <label className="block space-y-1">
-                <span className="font-medium text-[var(--ink-secondary)]">Полное описание</span>
-                <textarea
-                  rows={3}
-                  value={form.description}
-                  onChange={(e) => setForm({ ...form, description: e.target.value })}
-                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
-                />
-              </label>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <label className="space-y-1">
-                  <span className="font-medium text-[var(--ink-secondary)]">Жанры (через запятую)</span>
-                  <input
-                    type="text"
-                    value={form.genresText}
-                    onChange={(e) => setForm({ ...form, genresText: e.target.value })}
-                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
-                  />
-                </label>
-                <label className="space-y-1">
-                  <span className="font-medium text-[var(--ink-secondary)]">Страны (через запятую)</span>
-                  <input
-                    type="text"
-                    value={form.countriesText}
-                    onChange={(e) => setForm({ ...form, countriesText: e.target.value })}
-                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
-                  />
-                </label>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <label className="space-y-1">
-                  <span className="font-medium text-[var(--ink-secondary)]">YouTube ID трейлера</span>
-                  <input
-                    type="text"
-                    value={form.trailerYoutubeId}
-                    onChange={(e) => setForm({ ...form, trailerYoutubeId: e.target.value })}
-                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
-                  />
-                </label>
-                <label className="space-y-1">
-                  <span className="font-medium text-[var(--ink-secondary)]">Рейтинг КП</span>
-                  <input
-                    type="number"
-                    step="0.1"
-                    value={form.kinopoiskRating}
-                    onChange={(e) => setForm({ ...form, kinopoiskRating: e.target.value })}
-                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm tabular-nums"
-                  />
-                </label>
-                <label className="space-y-1">
-                  <span className="font-medium text-[var(--ink-secondary)]">Возраст</span>
-                  <input
-                    type="text"
-                    value={form.ageRating}
-                    onChange={(e) => setForm({ ...form, ageRating: e.target.value })}
-                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
-                  />
-                </label>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <label className="space-y-1">
-                  <span className="font-medium text-[var(--ink-secondary)]">URL постера (необязательно)</span>
-                  <input
-                    type="text"
-                    value={form.posterUrl}
-                    onChange={(e) => setForm({ ...form, posterUrl: e.target.value })}
-                    placeholder="https://..."
-                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
-                  />
-                </label>
-                <label className="space-y-1">
-                  <span className="font-medium text-[var(--ink-secondary)]">URL фона / внешнего плеера</span>
-                  <input
-                    type="text"
-                    value={form.backdropUrl}
-                    onChange={(e) => setForm({ ...form, backdropUrl: e.target.value })}
-                    placeholder="https://..."
-                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
-                  />
-                </label>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-5 pt-1">
-                <label className="inline-flex items-center gap-2 cursor-pointer">
-                  <input type="checkbox" checked={form.isPublished} onChange={(e) => setForm({ ...form, isPublished: e.target.checked })} />
-                  Опубликован в каталоге
-                </label>
-                <label className="inline-flex items-center gap-2 cursor-pointer">
-                  <input type="checkbox" checked={form.isFeatured} onChange={(e) => setForm({ ...form, isFeatured: e.target.checked })} />
-                  Выбор редакции (Spotlight)
-                </label>
-              </div>
-
-              <button
-                type="submit"
-                disabled={saveManualMutation.isPending}
-                className="btn-press inline-flex items-center gap-2 rounded-xl bg-[var(--accent)] px-5 py-2.5 text-sm font-medium text-white cursor-pointer"
-              >
-                <Plus size={16} />
-                {editingId ? 'Сохранить изменения' : 'Создать карточку'}
-              </button>
-            </form>
-
-            {editingId && selectedTitleDetail?.kind === 'series' && (
-              <div className="border-t border-[var(--border-subtle)] pt-5 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-sm font-semibold">Сезоны и серии</h3>
-                  <span className="text-xs text-[var(--ink-muted)] tabular-nums">
-                    Сезонов: {selectedTitleDetail.seasons.length} · Всего серий:{' '}
-                    {selectedTitleDetail.seasons.reduce((acc, s) => acc + s.episodes.length, 0)}
-                  </span>
-                </div>
-
-                {/* Add Season */}
-                <div className="flex flex-wrap items-center gap-2 text-xs">
-                  <input
-                    type="number"
-                    min={1}
-                    value={seasonNumber}
-                    onChange={(e) => setSeasonNumber(e.target.value)}
-                    placeholder="№"
-                    className="w-16 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1.5 tabular-nums"
-                  />
-                  <input
-                    type="text"
-                    value={seasonName}
-                    onChange={(e) => setSeasonName(e.target.value)}
-                    placeholder="Название сезона"
-                    className="flex-1 min-w-[140px] rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1.5"
-                  />
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      const created = await cinemaApi.adminAddSeason(editingId, { seasonNumber: Number(seasonNumber), name: seasonName });
-                      const refreshed = await cinemaApi.getTitle(editingId);
-                      setSelectedTitleDetail(refreshed);
-                      setEpisodeSeasonId(created.id);
-                      setSeasonNumber(String(Number(seasonNumber) + 1));
-                      setSeasonName(`Сезон ${Number(seasonNumber) + 1}`);
-                      void queryClient.invalidateQueries({ queryKey: ['admin-local-titles'] });
-                      toast.success('Сезон добавлен');
-                    }}
-                    className="btn-press rounded-lg bg-[var(--ink-primary)] px-3 py-1.5 font-medium text-white cursor-pointer"
-                  >
-                    + Сезон
-                  </button>
-                </div>
-
-                {/* Season Tabs */}
-                {selectedTitleDetail.seasons.length > 0 && (() => {
-                  const activeSeason =
-                    selectedTitleDetail.seasons.find((s) => s.id === episodeSeasonId) ??
-                    selectedTitleDetail.seasons[0];
-                  return (
-                    <div className="space-y-3">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {selectedTitleDetail.seasons.map((s) => (
-                          <div key={s.id} className="inline-flex items-center">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEpisodeSeasonId(s.id);
-                                setEpisodeNum(String((s.episodes.at(-1)?.episodeNumber ?? 0) + 1));
-                              }}
-                              className={`rounded-l-lg border px-2.5 py-1 text-xs font-medium cursor-pointer tabular-nums ${
-                                activeSeason?.id === s.id
-                                  ? 'bg-[var(--accent)] text-white border-[var(--accent)]'
-                                  : 'bg-[var(--bg-canvas)] text-[var(--ink-secondary)] border-[var(--border-subtle)]'
-                              }`}
-                            >
-                              С{s.seasonNumber} ({s.episodes.length})
-                            </button>
-                            <button
-                              type="button"
-                              title={`Удалить сезон ${s.seasonNumber}`}
-                              onClick={async () => {
-                                await cinemaApi.adminDeleteSeason(s.id);
-                                toast('Сезон удалён');
-                                await refreshEditingDetail();
-                              }}
-                              className="rounded-r-lg border border-l-0 border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-1 text-[var(--ink-muted)] hover:text-[var(--accent)] cursor-pointer"
-                            >
-                              <Trash size={12} />
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-
-                      {activeSeason && (
-                        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 space-y-3">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="text-xs font-semibold">{activeSeason.name}</span>
-                            <div className="flex items-center gap-1.5 text-xs">
-                              <input
-                                type="number"
-                                min={1}
-                                max={50}
-                                value={batchEpCount}
-                                onChange={(e) => setBatchEpCount(e.target.value)}
-                                className="w-14 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 text-xs tabular-nums"
-                              />
-                              <button
-                                type="button"
-                                onClick={async () => {
-                                  const cnt = Math.max(1, Math.min(50, Number(batchEpCount) || 5));
-                                  await cinemaApi.adminAddEpisodesBatch(activeSeason.id, cnt);
-                                  await refreshEditingDetail();
-                                  toast.success(`Добавлено серий: ${cnt}`);
-                                }}
-                                className="btn-press rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 py-1 text-xs font-medium hover:bg-[var(--bg-subtle)] cursor-pointer"
-                              >
-                                + Пакет серий
-                              </button>
-                            </div>
-                          </div>
-
-                          {/* Single episode add */}
-                          <div className="flex flex-wrap gap-2 text-xs">
-                            <input
-                              type="number"
-                              min={1}
-                              value={episodeNum}
-                              onChange={(e) => setEpisodeNum(e.target.value)}
-                              placeholder="№"
-                              className="w-16 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 tabular-nums"
-                            />
-                            <input
-                              type="text"
-                              value={episodeName}
-                              onChange={(e) => setEpisodeName(e.target.value)}
-                              placeholder="Название серии"
-                              className="flex-1 min-w-[140px] rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5"
-                            />
-                            <input
-                              type="number"
-                              min={1}
-                              value={episodeRuntime}
-                              onChange={(e) => setEpisodeRuntime(e.target.value)}
-                              placeholder="Мин"
-                              className="w-16 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 tabular-nums"
-                            />
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                await cinemaApi.adminAddEpisode(activeSeason.id, {
-                                  episodeNumber: Number(episodeNum),
-                                  name: episodeName || `Серия ${episodeNum}`,
-                                  runtimeMinutes: episodeRuntime ? Number(episodeRuntime) : null,
-                                });
-                                setEpisodeName('');
-                                setEpisodeNum(String(Number(episodeNum) + 1));
-                                await refreshEditingDetail();
-                                toast.success('Эпизод добавлен');
-                              }}
-                              className="btn-press rounded-lg bg-[var(--ink-primary)] px-3 py-1.5 font-medium text-white cursor-pointer"
-                            >
-                              + Серия
-                            </button>
-                          </div>
-
-                          {/* Episodes List with inline edit + video upload + delete */}
-                          <div className="divide-y divide-[var(--border-subtle)] max-h-72 overflow-y-auto pr-1">
-                            {activeSeason.episodes.length === 0 ? (
-                              <p className="py-3 text-xs text-[var(--ink-muted)]">В этом сезоне пока нет серий.</p>
-                            ) : (
-                              activeSeason.episodes.map((ep: EpisodeItem) => (
-                                <div key={ep.id} className="py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
-                                  {editingEpId === ep.id ? (
-                                    <div className="flex flex-1 flex-wrap items-center gap-1.5">
-                                      <input
-                                        type="number"
-                                        min={1}
-                                        value={editEpNum}
-                                        onChange={(e) => setEditEpNum(e.target.value)}
-                                        className="w-14 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 tabular-nums"
-                                      />
-                                      <input
-                                        type="text"
-                                        value={editEpName}
-                                        onChange={(e) => setEditEpName(e.target.value)}
-                                        className="flex-1 min-w-[120px] rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1"
-                                      />
-                                      <input
-                                        type="number"
-                                        value={editEpRuntime}
-                                        onChange={(e) => setEditEpRuntime(e.target.value)}
-                                        placeholder="Мин"
-                                        className="w-14 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 tabular-nums"
-                                      />
-                                      <button
-                                        type="button"
-                                        onClick={async () => {
-                                          await cinemaApi.adminUpdateEpisode(ep.id, {
-                                            episodeNumber: Number(editEpNum),
-                                            name: editEpName,
-                                            runtimeMinutes: editEpRuntime ? Number(editEpRuntime) : null,
-                                          });
-                                          setEditingEpId(null);
-                                          await refreshEditingDetail();
-                                          toast.success('Эпизод обновлён');
-                                        }}
-                                        className="rounded bg-[var(--accent)] px-2.5 py-1 text-white cursor-pointer"
-                                      >
-                                        ОК
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => setEditingEpId(null)}
-                                        className="rounded border border-[var(--border-subtle)] px-2 py-1 cursor-pointer"
-                                      >
-                                        Отмена
-                                      </button>
-                                    </div>
-                                  ) : (
-                                    <>
-                                      <div className="min-w-0 flex-1">
-                                        <span className="font-semibold tabular-nums mr-1.5">#{ep.episodeNumber}</span>
-                                        <span className="font-medium text-[var(--ink-primary)]">{ep.name}</span>
-                                        {ep.runtimeMinutes && (
-                                          <span className="ml-1.5 text-[var(--ink-muted)] tabular-nums">{ep.runtimeMinutes}м</span>
-                                        )}
-                                        {(ep.customHlsUrl || ep.customVideoUrl) && (
-                                          <span className="ml-2 rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--rating-kp)]">
-                                            {ep.customHlsUrl ? 'HLS ✓' : 'MP4 ✓'}
-                                          </span>
-                                        )}
-                                      </div>
-                                      <div className="flex items-center gap-1 shrink-0">
-                                        <label
-                                          className="rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 hover:bg-[var(--bg-subtle)] cursor-pointer inline-flex items-center gap-1"
-                                          title="Загрузить видео серии"
-                                        >
-                                          <UploadSimple size={12} /> Видео
-                                          <input
-                                            type="file"
-                                            accept="video/*"
-                                            className="hidden"
-                                            onChange={(e) => void handleEpisodeVideoUpload(ep.id, e)}
-                                          />
-                                        </label>
-                                        <button
-                                          type="button"
-                                          onClick={() => {
-                                            setEditingEpId(ep.id);
-                                            setEditEpNum(String(ep.episodeNumber));
-                                            setEditEpName(ep.name);
-                                            setEditEpRuntime(ep.runtimeMinutes?.toString() ?? '');
-                                          }}
-                                          className="rounded border border-[var(--border-subtle)] p-1 hover:bg-[var(--bg-subtle)] cursor-pointer"
-                                          aria-label="Редактировать эпизод"
-                                        >
-                                          <PencilSimple size={12} />
-                                        </button>
-                                        <button
-                                          type="button"
-                                          onClick={async () => {
-                                            await cinemaApi.adminDeleteEpisode(ep.id);
-                                            await refreshEditingDetail();
-                                            toast('Эпизод удалён');
-                                          }}
-                                          className="rounded border border-[var(--border-subtle)] p-1 text-[var(--ink-muted)] hover:text-[var(--accent)] cursor-pointer"
-                                          aria-label="Удалить эпизод"
-                                        >
-                                          <Trash size={12} />
-                                        </button>
-                                      </div>
-                                    </>
-                                  )}
-                                </div>
-                              ))
-                            )}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })()}
-              </div>
-            )}
-          </div>
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <AdminTitleStudio
+            key={editingId ?? 'new'}
+            editingId={editingId}
+            form={form}
+            selectedTitleDetail={selectedTitleDetail}
+            onFormChange={setForm}
+            onSaved={(detail) => {
+              setEditingId(detail.id);
+              setSelectedTitleDetail(detail);
+            }}
+            onReset={() => {
+              setEditingId(null);
+              setSelectedTitleDetail(null);
+              setForm(EMPTY_TITLE_FORM);
+            }}
+          />
 
           <div className="lg:col-span-5 surface-card p-5 space-y-4">
             <div className="flex items-center justify-between gap-2">
@@ -1271,7 +630,7 @@ export function AdminPage() {
                           if (editingId === t.id) {
                             setEditingId(null);
                             setSelectedTitleDetail(null);
-                            setForm(EMPTY_FORM);
+                            setForm(EMPTY_TITLE_FORM);
                           }
                           void queryClient.invalidateQueries({ queryKey: ['admin-local-titles'] });
                           void queryClient.invalidateQueries({ queryKey: ['admin-dashboard'] });
@@ -1327,6 +686,7 @@ export function AdminPage() {
                     setArticleId(null);
                     setArtTitle('');
                     setArtSummary('');
+                    setArtCoverUrl(null);
                     setArtHtml('<p></p>');
                     setArtLinkedIds([]);
                   }}
@@ -1427,33 +787,38 @@ export function AdminPage() {
                   Опубликована
                 </label>
 
-                <div className="flex items-center gap-2">
-                  {articleId && (
-                    <label className="btn-press inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-strong)] px-3 py-2 cursor-pointer">
-                      <UploadSimple size={14} /> Обложка
-                      <input
-                        type="file"
-                        accept="image/*"
-                        className="hidden"
-                        onChange={async (e) => {
-                          const file = e.target.files?.[0];
-                          if (!file || !articleId) return;
-                          await cinemaApi.adminUploadArticleCover(articleId, file);
-                          toast.success('Обложка загружена');
-                          void queryClient.invalidateQueries({ queryKey: ['admin-articles'] });
-                        }}
-                      />
-                    </label>
-                  )}
-                  <button
-                    type="submit"
-                    disabled={saveArticleMutation.isPending}
-                    className="btn-press rounded-xl bg-[var(--accent)] px-5 py-2 text-sm font-medium text-white cursor-pointer"
-                  >
-                    {articleId ? 'Сохранить статью' : 'Опубликовать'}
-                  </button>
-                </div>
+                <button
+                  type="submit"
+                  disabled={saveArticleMutation.isPending}
+                  className="btn-press rounded-xl bg-[var(--accent)] px-5 py-2 text-sm font-medium text-white cursor-pointer"
+                >
+                  {articleId ? 'Сохранить статью' : 'Опубликовать'}
+                </button>
               </div>
+
+              {articleId && (
+                <MediaDropzone
+                  mode="image"
+                  aspectClass="aspect-video w-20"
+                  label="Обложка статьи"
+                  hint="JPG, PNG, WebP или AVIF — перетащите файл для загрузки"
+                  previewUrl={artCoverUrl}
+                  progress={artCoverProgress}
+                  onFileSelected={async (file) => {
+                    setArtCoverProgress(0);
+                    try {
+                      const res = await cinemaApi.adminUploadArticleCover(articleId, file, setArtCoverProgress);
+                      setArtCoverUrl(res.coverUrl);
+                      toast.success('Обложка загружена');
+                      void queryClient.invalidateQueries({ queryKey: ['admin-articles'] });
+                    } catch (err) {
+                      toast.error(extractErrorMessage(err));
+                    } finally {
+                      setArtCoverProgress(null);
+                    }
+                  }}
+                />
+              )}
             </form>
           </div>
 
@@ -1482,6 +847,7 @@ export function AdminPage() {
                         setArtTitle(d.title);
                         setArtSummary(d.summary);
                         setArtCategory(d.category);
+                        setArtCoverUrl(d.coverUrl);
                         setArtHtml(d.contentHtml);
                         setArtPublished(d.isPublished);
                         setArtLinkedIds(d.linkedTitles.map((x) => x.localId!).filter(Boolean));

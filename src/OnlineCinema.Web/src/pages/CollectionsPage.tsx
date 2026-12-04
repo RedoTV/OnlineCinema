@@ -74,6 +74,12 @@ export function CollectionsPage() {
         ))}
       </div>
 
+      {(activeTab === 'calendar' || activeTab === 'latest') && (
+        <p className="text-xs text-[var(--ink-muted)]">
+          Свежие и предстоящие релизы: на странице тайтла могут быть доступны описание, актёрский состав и трейлер до появления онлайн-потоков.
+        </p>
+      )}
+
       {query.isLoading ? (
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
           {Array.from({ length: 18 }).map((_, i) => (

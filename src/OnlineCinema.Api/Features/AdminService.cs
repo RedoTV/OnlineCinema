@@ -435,6 +435,18 @@ public sealed class AdminService(
         return url;
     }
 
+    public async Task<string> UploadTitleBackdropAsync(int titleId, IFormFile file, CancellationToken ct)
+    {
+        var title = await db.Titles.SingleOrDefaultAsync(t => t.Id == titleId, ct)
+            ?? throw new KeyNotFoundException("Тайтл не найден.");
+        var url = await mediaService.SaveImageAsync(file, "backdrops", ct);
+        title.BackdropUrl = url;
+        title.ManualOverride = true;
+        title.UpdatedAt = DateTimeOffset.UtcNow;
+        await db.SaveChangesAsync(ct);
+        return url;
+    }
+
     public async Task<object> UploadTitleVideoAsync(int titleId, IFormFile file, CancellationToken ct)
     {
         var title = await db.Titles.SingleOrDefaultAsync(t => t.Id == titleId, ct)

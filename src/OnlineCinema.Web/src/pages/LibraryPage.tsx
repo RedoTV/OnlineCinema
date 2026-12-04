@@ -2,12 +2,12 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { useInView } from 'react-intersection-observer';
-import { Clock, MagnifyingGlass, Trash } from '@phosphor-icons/react';
+import { MagnifyingGlass, Trash } from '@phosphor-icons/react';
 import { toast } from 'sonner';
 import { cinemaApi } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { TitleCard } from '../components/TitleCard';
-import { PosterImage } from '../components/PosterImage';
+import { ContinueWatchingCard } from '../components/ContinueWatchingCard';
 import type { LibraryStatus } from '../types/cinema';
 
 const TABS: { id: string; label: string }[] = [
@@ -143,32 +143,18 @@ export function LibraryPage() {
         <section className="space-y-3">
           <h2 className="font-editorial text-2xl font-semibold">Продолжить просмотр</h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            {continueWatching.map((c) => {
-              const pct = c.durationSeconds > 0 ? Math.min(100, Math.round((c.positionSeconds / c.durationSeconds) * 100)) : 0;
-              return (
-                <Link
-                  key={`${c.titleId}-${c.episodeId ?? 'm'}`}
-                  to={`/title/${c.titleId}`}
-                  className="surface-card flex items-center gap-3.5 p-3 hover:border-[var(--border-strong)] transition-colors"
-                >
-                  <div className="h-16 w-11 shrink-0 overflow-hidden rounded-lg bg-[var(--bg-subtle)]">
-                    <PosterImage src={c.posterUrl} alt={c.titleRu} title={c.titleRu} kind={c.kind} />
-                  </div>
-                  <div className="min-w-0 flex-1 space-y-1.5">
-                    <div className="truncate text-sm font-medium text-[var(--ink-primary)]">{c.titleRu}</div>
-                    <div className="flex items-center gap-1.5 text-xs text-[var(--ink-muted)] tabular-nums">
-                      <Clock size={13} />
-                      {c.seasonNumber && c.episodeNumber
-                        ? `S${String(c.seasonNumber).padStart(2, '0')}·E${String(c.episodeNumber).padStart(2, '0')}`
-                        : `${Math.floor(c.positionSeconds / 60)} мин`}
-                    </div>
-                    <div className="h-1 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]">
-                      <div className="h-full bg-[var(--accent)]" style={{ width: `${pct}%` }} />
-                    </div>
-                  </div>
-                </Link>
-              );
-            })}
+            {continueWatching.map((c) => (
+              <ContinueWatchingCard
+                key={`${c.titleId}-${c.episodeId ?? 'm'}-${c.seasonNumber ?? 0}-${c.episodeNumber ?? 0}`}
+                item={c}
+                onRemove={(tid) => {
+                  void cinemaApi.removeProgress(tid).then(() => {
+                    void queryClient.invalidateQueries({ queryKey: ['continue-watching'] });
+                    void queryClient.invalidateQueries({ queryKey: ['user-library-full'] });
+                  });
+                }}
+              />
+            ))}
           </div>
         </section>
       )}

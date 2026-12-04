@@ -22,7 +22,7 @@ public sealed class OnlinePlaybackGateway(
     ILogger<OnlinePlaybackGateway> logger)
 {
     private static readonly string[] AllowedLitePrefixes =
-        ["/lite/lift", "/lite/vkmovie", "/lite/zetflix", "/lite/kinoukr", "/lite/kinotochka"];
+        ["/lite/lift", "/lite/cdnvideohub", "/lite/vkmovie", "/lite/kinoukr", "/lite/anilibria", "/lite/animevost", "/lite/kinotochka", "/lite/zetflix"];
 
     private static readonly string[] QualityPreference =
         ["1080p", "FHD", "720p", "HD", "480p", "SD", "360p", "240p", "144p"];
@@ -95,8 +95,12 @@ public sealed class OnlinePlaybackGateway(
         if (!Enabled) return new("unavailable", []);
         if (titleId <= 0) throw new ArgumentException("Некорректный идентификатор тайтла.");
 
+        var openCacheKey = $"online-open:{titleId}";
+        if (!fresh && cache.TryGetValue(openCacheKey, out OnlineMenu? cachedOpen) && cachedOpen is not null)
+            return cachedOpen;
+
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        deadline.CancelAfter(TimeSpan.FromSeconds(50));
+        deadline.CancelAfter(TimeSpan.FromSeconds(14));
         ct = deadline.Token;
 
         var title = await db.Titles.AsNoTracking()
@@ -114,7 +118,7 @@ public sealed class OnlinePlaybackGateway(
 
         if (title is null) return new("unavailable", []);
 
-        var parameters = new Dictionary<string, string?>
+        var baseParams = new Dictionary<string, string?>
         {
             ["title"] = title.TitleRu,
             ["original_title"] = title.TitleOriginal ?? title.TitleRu,
@@ -128,42 +132,86 @@ public sealed class OnlinePlaybackGateway(
         var names = new[] { title.TitleRu, title.TitleOriginal }
             .Where(t => !string.IsNullOrWhiteSpace(t))
             .Distinct(StringComparer.OrdinalIgnoreCase)
-            .Take(2);
+            .Take(2)
+            .ToList();
 
-        var providers = title.Kind == TitleKind.Series
-            ? new[] { "lift", "zetflix", "kinoukr", "kinotochka" }
-            : new[] { "lift", "vkmovie", "zetflix", "kinoukr", "kinotochka" };
-
-        Exception? lastFailure = null;
         var receivedResponse = false;
+        Exception? lastFailure = null;
 
-        foreach (var provider in providers)
+        // Tier 1: Fast primary aggregator ("lift")
         foreach (var candidateName in names)
         {
-            parameters["title"] = candidateName;
-            try
+            var probe = await TryProbeProviderAsync("lift", candidateName!, baseParams, ct, fresh, TimeSpan.FromSeconds(5.5));
+            receivedResponse |= probe.Responded;
+            lastFailure ??= probe.Error;
+            if (probe.Menu is not null)
             {
-                var menu = await BrowseAsync(QueryHelpers.AddQueryString("/lite/" + provider, parameters), ct, fresh);
-                receivedResponse = true;
-                if (menu.Items.Count == 0) continue;
-
-                var firstPlayable = menu.Items.FirstOrDefault(i => i.Playable);
-                if (firstPlayable != null && !await IsStreamAliveAsync(Unprotect(firstPlayable.Cursor), ct))
-                    continue;
-
-                return menu;
+                cache.Set(openCacheKey, probe.Menu, TimeSpan.FromMinutes(10));
+                return probe.Menu;
             }
-            catch (Exception e) when (!ct.IsCancellationRequested && e is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or InvalidOperationException)
+        }
+
+        // Tier 2: Parallel fallback across verified tokenless providers
+        var fallbackProviders = title.Kind == TitleKind.Series
+            ? new[] { "cdnvideohub", "kinoukr", "anilibria", "animevost", "kinotochka" }
+            : new[] { "cdnvideohub", "kinoukr", "vkmovie", "anilibria", "kinotochka" };
+
+        var primaryName = names.FirstOrDefault() ?? title.TitleRu;
+        var probeTasks = fallbackProviders
+            .Select(p => TryProbeProviderAsync(p, primaryName, baseParams, ct, fresh, TimeSpan.FromSeconds(5.5)))
+            .ToArray();
+
+        var results = await Task.WhenAll(probeTasks);
+        foreach (var r in results)
+        {
+            receivedResponse |= r.Responded;
+            lastFailure ??= r.Error;
+            if (r.Menu is not null)
             {
-                lastFailure = e;
-                logger.LogDebug("Playback provider {Provider} unavailable: {Type}", provider, e.GetType().Name);
+                cache.Set(openCacheKey, r.Menu, TimeSpan.FromMinutes(10));
+                return r.Menu;
             }
         }
 
         if (!receivedResponse && lastFailure is not null)
             throw new HttpRequestException("Не удалось связаться с источниками онлайн-просмотра.", lastFailure);
 
-        return new("unavailable", []);
+        var unavailable = new OnlineMenu("unavailable", []);
+        cache.Set(openCacheKey, unavailable, TimeSpan.FromSeconds(90));
+        return unavailable;
+    }
+
+    private async Task<(bool Responded, OnlineMenu? Menu, Exception? Error)> TryProbeProviderAsync(
+        string provider,
+        string candidateName,
+        IReadOnlyDictionary<string, string?> baseParams,
+        CancellationToken ct,
+        bool fresh,
+        TimeSpan perProbeTimeout)
+    {
+        var qs = new Dictionary<string, string?>(baseParams, StringComparer.Ordinal)
+        {
+            ["title"] = candidateName
+        };
+        using var probeTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        probeTimeout.CancelAfter(perProbeTimeout);
+        try
+        {
+            var menu = await BrowseAsync(QueryHelpers.AddQueryString("/lite/" + provider, qs), probeTimeout.Token, fresh);
+            if (menu.Items.Count == 0)
+                return (true, null, null);
+
+            var firstPlayable = menu.Items.FirstOrDefault(i => i.Playable);
+            if (firstPlayable is not null && !await IsStreamAliveAsync(Unprotect(firstPlayable.Cursor), probeTimeout.Token))
+                return (true, null, null);
+
+            return (true, menu, null);
+        }
+        catch (Exception e) when (!ct.IsCancellationRequested && e is HttpRequestException or TaskCanceledException or OperationCanceledException or System.Text.Json.JsonException or InvalidOperationException)
+        {
+            logger.LogDebug("Playback provider {Provider} unavailable: {Type}", provider, e.GetType().Name);
+            return (false, null, e);
+        }
     }
 
     private async Task<bool> IsStreamAliveAsync(string localPath, CancellationToken ct)
@@ -171,7 +219,7 @@ public sealed class OnlinePlaybackGateway(
         try
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeout.CancelAfter(TimeSpan.FromSeconds(4));
+            timeout.CancelAfter(TimeSpan.FromSeconds(3));
             using var req = new HttpRequestMessage(HttpMethod.Get, Address(localPath));
             req.Headers.Range = new RangeHeaderValue(0, 63);
             using var resp = await clients.CreateClient("OnlinePlayback").SendAsync(req, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
@@ -193,9 +241,9 @@ public sealed class OnlinePlaybackGateway(
 
         var raw = await cache.GetOrCreateAsync(cacheKey, async entry =>
         {
-            entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(3);
+            entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(15);
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeout.CancelAfter(TimeSpan.FromSeconds(18));
+            timeout.CancelAfter(TimeSpan.FromSeconds(6));
             using var response = await clients.CreateClient("OnlinePlayback").GetAsync(Address(path), HttpCompletionOption.ResponseHeadersRead, timeout.Token);
             response.EnsureSuccessStatusCode();
             if (response.Content.Headers.ContentLength > 2_000_000) throw new HttpRequestException("Слишком большой ответ источника.");
@@ -237,6 +285,9 @@ public sealed class OnlinePlaybackGateway(
                     var isHls = play && !local.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase) &&
                         (local.Contains(".m3u8", StringComparison.OrdinalIgnoreCase) ||
                          path.StartsWith("/lite/lift", StringComparison.Ordinal) ||
+                         path.StartsWith("/lite/cdnvideohub", StringComparison.Ordinal) ||
+                         path.StartsWith("/lite/anilibria", StringComparison.Ordinal) ||
+                         path.StartsWith("/lite/animevost", StringComparison.Ordinal) ||
                          path.StartsWith("/lite/zetflix", StringComparison.Ordinal) ||
                          path.StartsWith("/lite/kinoukr", StringComparison.Ordinal));
                     var label = rowObj["name"]?.GetValue<string>()

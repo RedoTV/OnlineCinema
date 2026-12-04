@@ -181,8 +181,15 @@ export const cinemaApi = {
     api.post<{ likesCount: number; liked: boolean }>(`/comments/${commentId}/like`).then((r) => r.data),
   deleteComment: (commentId: number) => api.delete(`/comments/${commentId}`),
 
-  saveProgress: (payload: { titleId: number; episodeId?: number | null; positionSeconds: number; durationSeconds: number }) =>
-    api.put('/playback/progress', payload),
+  saveProgress: (payload: {
+    titleId: number;
+    episodeId?: number | null;
+    seasonNumber?: number | null;
+    episodeNumber?: number | null;
+    positionSeconds: number;
+    durationSeconds: number;
+  }) => api.put('/playback/progress', payload),
+  removeProgress: (titleId: number) => api.delete(`/playback/progress/${titleId}`),
   getContinueWatching: () => api.get<ContinueWatchingItem[]>('/playback/continue').then((r) => r.data),
 
   // Online Playback
@@ -249,20 +256,51 @@ export const cinemaApi = {
   adminUpdateEpisode: (episodeId: number, payload: { episodeNumber: number; name: string; overview?: string; airDate?: string; runtimeMinutes?: number | null }) =>
     api.put<EpisodeItem>(`/admin/episodes/${episodeId}`, payload).then((r) => r.data),
   adminDeleteEpisode: (episodeId: number) => api.delete(`/admin/episodes/${episodeId}`),
-  adminUploadPoster: (titleId: number, file: File) => {
+  adminUploadPoster: (titleId: number, file: File, onProgress?: (percent: number) => void) => {
     const fd = new FormData();
     fd.append('file', file);
-    return api.post<{ posterUrl: string }>(`/admin/titles/${titleId}/poster`, fd).then((r) => r.data);
+    return api
+      .post<{ posterUrl: string }>(`/admin/titles/${titleId}/poster`, fd, {
+        onUploadProgress: (e) => {
+          if (onProgress) onProgress(Math.round((e.loaded * 100) / (e.total || 1)));
+        },
+      })
+      .then((r) => r.data);
   },
-  adminUploadTitleVideo: (titleId: number, file: File) => {
+  adminUploadBackdrop: (titleId: number, file: File, onProgress?: (percent: number) => void) => {
     const fd = new FormData();
     fd.append('file', file);
-    return api.post<{ customVideoUrl: string; status: string }>(`/admin/titles/${titleId}/video`, fd, { timeout: 600000 }).then((r) => r.data);
+    return api
+      .post<{ backdropUrl: string }>(`/admin/titles/${titleId}/backdrop`, fd, {
+        onUploadProgress: (e) => {
+          if (onProgress) onProgress(Math.round((e.loaded * 100) / (e.total || 1)));
+        },
+      })
+      .then((r) => r.data);
   },
-  adminUploadEpisodeVideo: (episodeId: number, file: File) => {
+  adminUploadTitleVideo: (titleId: number, file: File, onProgress?: (percent: number) => void) => {
     const fd = new FormData();
     fd.append('file', file);
-    return api.post<{ customVideoUrl: string; status: string }>(`/admin/episodes/${episodeId}/video`, fd, { timeout: 600000 }).then((r) => r.data);
+    return api
+      .post<{ customVideoUrl: string; status: string }>(`/admin/titles/${titleId}/video`, fd, {
+        timeout: 600000,
+        onUploadProgress: (e) => {
+          if (onProgress) onProgress(Math.round((e.loaded * 100) / (e.total || 1)));
+        },
+      })
+      .then((r) => r.data);
+  },
+  adminUploadEpisodeVideo: (episodeId: number, file: File, onProgress?: (percent: number) => void) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    return api
+      .post<{ customVideoUrl: string; status: string }>(`/admin/episodes/${episodeId}/video`, fd, {
+        timeout: 600000,
+        onUploadProgress: (e) => {
+          if (onProgress) onProgress(Math.round((e.loaded * 100) / (e.total || 1)));
+        },
+      })
+      .then((r) => r.data);
   },
   adminImportKino: (payload: { source: string; externalId: string; kind?: string; importEpisodes?: boolean; forceRefresh?: boolean }) =>
     api.post<TitleDetail>('/admin/kino/import', payload).then((r) => r.data),
@@ -273,10 +311,16 @@ export const cinemaApi = {
   adminUpdateArticle: (id: number, payload: Record<string, unknown>) =>
     api.put<ArticleDetail>(`/admin/articles/${id}`, payload).then((r) => r.data),
   adminDeleteArticle: (id: number) => api.delete(`/admin/articles/${id}`),
-  adminUploadArticleCover: (id: number, file: File) => {
+  adminUploadArticleCover: (id: number, file: File, onProgress?: (percent: number) => void) => {
     const fd = new FormData();
     fd.append('file', file);
-    return api.post<{ coverUrl: string }>(`/admin/articles/${id}/cover`, fd).then((r) => r.data);
+    return api
+      .post<{ coverUrl: string }>(`/admin/articles/${id}/cover`, fd, {
+        onUploadProgress: (e) => {
+          if (onProgress) onProgress(Math.round((e.loaded * 100) / (e.total || 1)));
+        },
+      })
+      .then((r) => r.data);
   },
   adminGenres: () => api.get<{ id: number; name: string; slug: string; titlesCount: number }[]>('/admin/genres').then((r) => r.data),
   adminCreateGenre: (name: string) => api.post('/admin/genres', { name }).then((r) => r.data),
