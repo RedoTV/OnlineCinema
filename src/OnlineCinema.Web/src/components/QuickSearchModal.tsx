@@ -23,8 +23,9 @@ function QuickSearchPalette({ onClose }: { onClose: () => void }) {
   const [items, setItems] = useState<SuggestItem[]>([]);
   const [busyId, setBusyId] = useState<string | null>(null);
 
+  const trimmed = query.trim();
+
   useEffect(() => {
-    const trimmed = query.trim();
     if (trimmed.length < 2) return;
 
     let cancelled = false;
@@ -44,9 +45,10 @@ function QuickSearchPalette({ onClose }: { onClose: () => void }) {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [query]);
+  }, [trimmed]);
 
-  const visibleItems = query.trim().length >= 2 ? items : [];
+  const visibleItems = trimmed.length >= 2 ? items : [];
+  const isSearching = loading && trimmed.length >= 2;
 
   async function openSuggest(item: SuggestItem) {
     if (item.localId) {
@@ -91,7 +93,7 @@ function QuickSearchPalette({ onClose }: { onClose: () => void }) {
               placeholder="Поиск фильмов, сериалов и аниме…"
               className="w-full bg-transparent text-[15px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none"
             />
-            {loading && <span className="text-xs text-[var(--ink-muted)]">Поиск…</span>}
+            {isSearching && <span className="text-xs text-[var(--ink-muted)] shrink-0">Поиск…</span>}
             <button
               type="button"
               onClick={onClose}
@@ -103,8 +105,11 @@ function QuickSearchPalette({ onClose }: { onClose: () => void }) {
           </div>
 
           <Command.List className="max-h-[62vh] overflow-y-auto p-2.5">
-            {query.trim().length < 2 ? (
-              <Command.Group heading="Быстрые переходы" className="text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)] px-2 py-1">
+            {trimmed.length < 2 ? (
+              <Command.Group
+                heading="Быстрые переходы"
+                className="[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wider [&_[cmdk-group-heading]]:text-[var(--ink-muted)]"
+              >
                 <Command.Item
                   value="nav-catalog"
                   onSelect={() => {
@@ -139,12 +144,15 @@ function QuickSearchPalette({ onClose }: { onClose: () => void }) {
                   Журнал и рецензии
                 </Command.Item>
               </Command.Group>
-            ) : visibleItems.length === 0 && !loading ? (
+            ) : visibleItems.length === 0 && !isSearching ? (
               <Command.Empty className="py-10 text-center text-sm text-[var(--ink-muted)]">
-                По запросу «{query}» ничего не найдено.
+                По запросу «{trimmed}» ничего не найдено.
               </Command.Empty>
             ) : (
-              <Command.Group heading="Результаты" className="text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)] px-2">
+              <Command.Group
+                heading="Результаты"
+                className="[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wider [&_[cmdk-group-heading]]:text-[var(--ink-muted)]"
+              >
                 {visibleItems.map((item, idx) => {
                   const key = `${item.kind}:${item.tmdbId}:${item.localId ?? idx}`;
                   const busy = busyId === `${item.kind}:${item.tmdbId}`;

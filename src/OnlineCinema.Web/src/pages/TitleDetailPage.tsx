@@ -8,6 +8,7 @@ import {
   CaretRight,
   Check,
   Heart,
+  PencilSimple,
   Play,
   Star,
   ThumbsUp,
@@ -458,6 +459,14 @@ export function TitleDetailPage() {
               {title.runtimeMinutes && <span>· {title.runtimeMinutes} мин</span>}
               {title.ageRating && <span>· {title.ageRating}</span>}
               <span>· {title.viewCount} просмотров</span>
+              {(user?.role === 'Admin' || user?.role === 'Moderator') && (
+                <Link
+                  to={`/admin?edit=${title.id}`}
+                  className="ml-auto inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 text-xs font-medium text-[var(--ink-primary)] hover:border-[var(--border-strong)]"
+                >
+                  <PencilSimple size={13} /> Редактировать
+                </Link>
+              )}
             </div>
 
             <h1 className="font-editorial text-3xl sm:text-4xl font-semibold text-[var(--ink-primary)] leading-tight">
@@ -654,11 +663,15 @@ export function TitleDetailPage() {
 
           {playerMode === 'trailer' &&
             (title.trailerYoutubeId ? (
-              <VideoPlayer
-                youtubeId={title.trailerYoutubeId}
-                title={`Трейлер · ${title.titleRu}`}
-                poster={title.backdropUrl ?? title.posterUrl}
-              />
+              <div className="overflow-hidden rounded-xl bg-[var(--cinema-stage)] border border-black/15 aspect-video">
+                <iframe
+                  title={`Трейлер · ${title.titleRu}`}
+                  src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(title.trailerYoutubeId)}?rel=0&modestbranding=1`}
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                  allowFullScreen
+                  className="h-full w-full border-0"
+                />
+              </div>
             ) : (
               <div className="py-10 text-center text-sm text-[var(--ink-secondary)]">
                 Трейлер для этого тайтла не найден в Kino API.

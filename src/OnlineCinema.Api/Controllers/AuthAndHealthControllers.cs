@@ -7,6 +7,7 @@ using OnlineCinema.Api.Features;
 using OnlineCinema.Api.Infrastructure.Persistence;
 using OnlineCinema.Api.Infrastructure.Persistence.Entities;
 using OnlineCinema.Api.Infrastructure.Security;
+using OnlineCinema.Api.Infrastructure.Seeding;
 
 namespace OnlineCinema.Api.Controllers;
 
@@ -42,7 +43,7 @@ public sealed record UpdateProfileRequest(string DisplayName);
 public sealed record SetupAdminRequest(string Username, string Email, string Password, string? DisplayName);
 
 [ApiController, Route("api/auth")]
-public sealed class AuthController(CinemaDbContext db, JwtTokenService jwt) : ControllerBase
+public sealed class AuthController(CinemaDbContext db, JwtTokenService jwt, ILogger<AuthController> logger) : ControllerBase
 {
     [HttpGet("setup-status")]
     public async Task<IActionResult> SetupStatus(CancellationToken ct)
@@ -75,6 +76,8 @@ public sealed class AuthController(CinemaDbContext db, JwtTokenService jwt) : Co
         };
         db.Users.Add(admin);
         await db.SaveChangesAsync(ct);
+
+        await CatalogSyncService.EnsureInitialArticlesAsync(db, logger, ct);
 
         var token = jwt.CreateToken(admin);
         return Ok(new AuthResponseDto(token, new AuthUserDto(admin.Id, admin.Username, admin.Email, admin.DisplayName, admin.Role.ToString())));

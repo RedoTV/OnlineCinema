@@ -282,3 +282,21 @@ export interface ArticleDetail extends ArticleSummary {
   contentHtml: string;
   isPublished: boolean;
 }
+
+export interface AdminTitleRow {
+  id: number;
+  titleRu: string;
+  titleOriginal: string | null;
+  kind: TitleKind;
+  source: 'manual' | 'kinoapi';
+  releaseYear: number | null;
+  posterUrl: string | null;
+  kinopoiskRating: number | null;
+  isPublished: boolean;
+  isFeatured: boolean;
+  manualOverride: boolean;
+  videoTranscodeStatus: string;
+  hasLocalVideo: boolean;
+  seasonsCount: number;
+  episodesCount: number;
+}

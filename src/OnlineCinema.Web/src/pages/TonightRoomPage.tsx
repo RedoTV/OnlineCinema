@@ -5,7 +5,7 @@ import { Copy, Sparkle, Trash, Users } from '@phosphor-icons/react';
 import { toast } from 'sonner';
 import { cinemaApi, extractErrorMessage } from '../api/client';
 import { useAuth } from '../context/AuthContext';
-import { TitleCard } from '../components/TitleCard';
+import { TonightMatchCard } from '../components/TonightMatchCard';
 
 export function TonightRoomPage() {
   const { code } = useParams();
@@ -218,21 +218,7 @@ export function TonightRoomPage() {
           <h2 className="font-editorial text-2xl font-semibold">Общий выбор комнаты</h2>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             {recommendMutation.data.map((pick) => (
-              <div key={pick.title.localId ?? pick.title.titleRu} className="surface-card p-4 flex gap-4 items-start">
-                <div className="w-28 shrink-0">
-                  <TitleCard item={pick.title} />
-                </div>
-                <div className="min-w-0 flex-1 space-y-2 pt-1">
-                  <div className="inline-flex rounded-lg bg-[var(--accent-soft)] px-2.5 py-1 text-xs font-semibold text-[var(--accent)] tabular-nums">
-                    Совпадение {pick.matchScore}%
-                  </div>
-                  <ul className="space-y-1 text-xs text-[var(--ink-secondary)]">
-                    {pick.reasons.map((r, i) => (
-                      <li key={i}>• {r}</li>
-                    ))}
-                  </ul>
-                </div>
-              </div>
+              <TonightMatchCard key={pick.title.localId ?? pick.title.titleRu} pick={pick} />
             ))}
           </div>
         </section>

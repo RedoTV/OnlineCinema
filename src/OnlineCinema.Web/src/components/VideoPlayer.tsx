@@ -1,16 +1,15 @@
 import '@videojs/react/i18n/locales/ru/register';
 import { useEffect, useRef } from 'react';
+import { findGestureCoordinator } from '@videojs/core/dom';
 import { I18nProvider } from '@videojs/react/i18n';
 import { Video, VideoPlayer as VjsVideoPlayer, VideoSkin, usePlayer } from '@videojs/react/video';
 import { HlsJsVideo } from '@videojs/react/media/hlsjs-video';
-import { YouTubeVideo } from '@videojs/react/media/youtube-video';
 import { FastForward, SkipForward } from '@phosphor-icons/react';
 import { PosterImage } from './PosterImage';
 import type { SkipMarkers } from '../types/cinema';
 
 export interface CinemaVideoPlayerProps {
-  src?: string | null;
-  youtubeId?: string | null;
+  src: string;
   isHls?: boolean;
   title?: string;
   poster?: string | null;
@@ -21,15 +20,12 @@ export interface CinemaVideoPlayerProps {
 }
 
 export function VideoPlayer(props: CinemaVideoPlayerProps) {
-  const sourceKey = `${props.youtubeId ?? ''}::${props.src ?? ''}`;
-  if (!props.src && !props.youtubeId) return null;
-
-  return <VideoPlayerInner key={sourceKey} {...props} />;
+  if (!props.src) return null;
+  return <VideoPlayerInner key={props.src} {...props} />;
 }
 
 function VideoPlayerInner({
   src,
-  youtubeId,
   isHls,
   title,
   poster,
@@ -38,12 +34,39 @@ function VideoPlayerInner({
   onNextEpisode,
   onProgress,
 }: CinemaVideoPlayerProps) {
-  const useYoutube = Boolean(youtubeId);
-  const useHls = !useYoutube && Boolean(isHls || src?.includes('.m3u8'));
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const useHls = Boolean(isHls || src.includes('.m3u8'));
+
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
+
+    const patchGestures = () => {
+      const skinEl = stage.querySelector<HTMLElement>('.video-skin');
+      if (!skinEl) return false;
+      const coordinator = findGestureCoordinator(skinEl);
+      if (!coordinator) return false;
+      for (const binding of coordinator.bindings) {
+        // Desktop mouse double-click should toggle fullscreen everywhere instead of seeking ±10s.
+        if (binding.action === 'seekStep') {
+          binding.pointer = 'touch';
+        }
+      }
+      return true;
+    };
+
+    if (!patchGestures()) {
+      const timer = window.setTimeout(patchGestures, 80);
+      return () => window.clearTimeout(timer);
+    }
+  }, [src]);
 
   return (
     <I18nProvider locale="ru">
-      <div className="relative overflow-hidden rounded-xl bg-[var(--cinema-stage)] border border-black/15">
+      <div
+        ref={stageRef}
+        className="relative overflow-hidden rounded-xl bg-[var(--cinema-stage)] border border-black/15"
+      >
         <VjsVideoPlayer title={title} poster={poster ?? undefined}>
           <VideoSkin
             className="aspect-video w-full"
@@ -59,16 +82,11 @@ function VideoPlayerInner({
               ) : null
             }
           >
-            {useYoutube && youtubeId ? (
-              <YouTubeVideo
-                src={`https://www.youtube.com/watch?v=${encodeURIComponent(youtubeId)}`}
-                playsInline
-              />
-            ) : useHls && src ? (
+            {useHls ? (
               <HlsJsVideo src={src} playsInline />
-            ) : src ? (
+            ) : (
               <Video src={src} playsInline />
-            ) : null}
+            )}
           </VideoSkin>
 
           <PlayerRuntimeOverlay

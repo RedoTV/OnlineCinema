@@ -4,7 +4,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { Copy, Plus, Sparkle, Trash, Users } from '@phosphor-icons/react';
 import { toast } from 'sonner';
 import { cinemaApi, extractErrorMessage } from '../api/client';
-import { TitleCard } from '../components/TitleCard';
+import { TonightMatchCard } from '../components/TonightMatchCard';
 import type { TonightParticipant } from '../types/cinema';
 
 const MOODS = [
@@ -371,24 +371,7 @@ export function TonightPage() {
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                   {mutation.data.map((pick) => (
-                    <div key={pick.title.localId ?? pick.title.titleRu} className="surface-card p-4 flex gap-4 items-start">
-                      <div className="w-28 shrink-0">
-                        <TitleCard item={pick.title} />
-                      </div>
-                      <div className="min-w-0 flex-1 space-y-2.5 pt-1">
-                        <div className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent-soft)] px-2.5 py-1 text-xs font-semibold text-[var(--accent)] tabular-nums">
-                          Совпадение {pick.matchScore}%
-                        </div>
-                        <ul className="space-y-1 text-xs text-[var(--ink-secondary)]">
-                          {pick.reasons.map((r, i) => (
-                            <li key={i}>• {r}</li>
-                          ))}
-                        </ul>
-                        {pick.title.shortDescription && (
-                          <p className="text-xs text-[var(--ink-muted)] line-clamp-3">{pick.title.shortDescription}</p>
-                        )}
-                      </div>
-                    </div>
+                    <TonightMatchCard key={pick.title.localId ?? pick.title.titleRu} pick={pick} />
                   ))}
                 </div>
               )}

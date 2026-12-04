@@ -1,11 +1,13 @@
 import axios from 'axios';
 import type {
+  AdminTitleRow,
   ArticleDetail,
   ArticleSummary,
   AuthResponse,
   AuthUser,
   CommentItem,
   ContinueWatchingItem,
+  EpisodeItem,
   LibraryStats,
   LibraryStatus,
   LiveSearchResponse,
@@ -232,13 +234,20 @@ export const cinemaApi = {
     api.post<{ added: number; kind: string }>('/admin/sync/bulk', payload).then((r) => r.data),
   adminCreateTitle: (payload: Record<string, unknown>) =>
     api.post<TitleDetail>('/admin/titles', payload).then((r) => r.data),
+  adminSearchTitles: (params: { q?: string; kind?: string; source?: string; published?: boolean; page?: number; pageSize?: number }) =>
+    api.get<PagedResponse<AdminTitleRow>>('/admin/titles', { params }).then((r) => r.data),
   adminUpdateTitle: (id: number, payload: Record<string, unknown>) =>
     api.put<TitleDetail>(`/admin/titles/${id}`, payload).then((r) => r.data),
   adminDeleteTitle: (id: number) => api.delete(`/admin/titles/${id}`),
   adminAddSeason: (titleId: number, payload: { seasonNumber: number; name: string; overview?: string; airDate?: string }) =>
     api.post(`/admin/titles/${titleId}/seasons`, payload).then((r) => r.data),
+  adminDeleteSeason: (seasonId: number) => api.delete(`/admin/seasons/${seasonId}`),
   adminAddEpisode: (seasonId: number, payload: { episodeNumber: number; name: string; overview?: string; airDate?: string; runtimeMinutes?: number | null }) =>
-    api.post(`/admin/seasons/${seasonId}/episodes`, payload).then((r) => r.data),
+    api.post<EpisodeItem>(`/admin/seasons/${seasonId}/episodes`, payload).then((r) => r.data),
+  adminAddEpisodesBatch: (seasonId: number, count: number) =>
+    api.post<EpisodeItem[]>(`/admin/seasons/${seasonId}/episodes/batch`, { count }).then((r) => r.data),
+  adminUpdateEpisode: (episodeId: number, payload: { episodeNumber: number; name: string; overview?: string; airDate?: string; runtimeMinutes?: number | null }) =>
+    api.put<EpisodeItem>(`/admin/episodes/${episodeId}`, payload).then((r) => r.data),
   adminDeleteEpisode: (episodeId: number) => api.delete(`/admin/episodes/${episodeId}`),
   adminUploadPoster: (titleId: number, file: File) => {
     const fd = new FormData();

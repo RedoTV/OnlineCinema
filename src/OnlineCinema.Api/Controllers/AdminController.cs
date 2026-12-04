@@ -9,6 +9,7 @@ public sealed record ImportKinoTitleRequest(string Source, string ExternalId, st
 public sealed record SetCommentVisibilityRequest(bool IsHidden);
 public sealed record UpdateUserRoleRequest(string Role);
 public sealed record CreateGenreRequest(string Name);
+public sealed record BatchEpisodesRequest(int Count);
 
 [ApiController, Authorize(Roles = "Admin,Moderator"), Route("api/admin")]
 public sealed class AdminController(AdminService admin, CatalogService catalog, LibraryService library, ArticleService articles) : ControllerBase
@@ -24,6 +25,17 @@ public sealed class AdminController(AdminService admin, CatalogService catalog, 
 
     [HttpPost("sync/bulk")]
     public async Task<IActionResult> SyncBulk([FromBody] BulkSyncRequest req, CancellationToken ct) => Ok(await admin.TriggerBulkPagesAsync(req, ct));
+
+    [HttpGet("titles")]
+    public async Task<IActionResult> SearchTitles(
+        [FromQuery] string? q,
+        [FromQuery] string? kind,
+        [FromQuery] string? source,
+        [FromQuery] bool? published,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 20,
+        CancellationToken ct = default) =>
+        Ok(await admin.SearchAdminTitlesAsync(q, kind, source, published, page, pageSize, ct));
 
     [HttpPost("titles")]
     public async Task<ActionResult<TitleDetailDto>> CreateTitle([FromBody] UpsertManualTitleRequest req, CancellationToken ct)
@@ -61,6 +73,28 @@ public sealed class AdminController(AdminService admin, CatalogService catalog, 
         try { return Ok(await admin.AddEpisodeAsync(seasonId, req, ct)); }
         catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
         catch (ArgumentException ex) { return BadRequest(new { message = ex.Message }); }
+    }
+
+    [HttpPost("seasons/{seasonId:int}/episodes/batch")]
+    public async Task<ActionResult<List<EpisodeDto>>> AddEpisodesBatch(int seasonId, [FromBody] BatchEpisodesRequest req, CancellationToken ct)
+    {
+        try { return Ok(await admin.AddEpisodesBatchAsync(seasonId, req.Count, ct)); }
+        catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
+    }
+
+    [HttpPut("episodes/{episodeId:int}")]
+    public async Task<ActionResult<EpisodeDto>> UpdateEpisode(int episodeId, [FromBody] CreateEpisodeRequest req, CancellationToken ct)
+    {
+        try { return Ok(await admin.UpdateEpisodeAsync(episodeId, req, ct)); }
+        catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
+        catch (ArgumentException ex) { return BadRequest(new { message = ex.Message }); }
+    }
+
+    [HttpDelete("seasons/{seasonId:int}")]
+    public async Task<IActionResult> DeleteSeason(int seasonId, CancellationToken ct)
+    {
+        try { await admin.DeleteSeasonAsync(seasonId, ct); return NoContent(); }
+        catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
     }
 
     [HttpDelete("episodes/{episodeId:int}")]

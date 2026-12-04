@@ -165,7 +165,7 @@ public sealed class IntegrationFeaturesTests : IDisposable
             ["JwtSettings:Issuer"] = "OnlineCinema",
             ["JwtSettings:Audience"] = "OnlineCinemaUsers"
         }).Build();
-        var controller = new AuthController(_db, new JwtTokenService(cfg));
+        var controller = new AuthController(_db, new JwtTokenService(cfg), Microsoft.Extensions.Logging.Abstractions.NullLogger<AuthController>.Instance);
 
         var first = await controller.SetupInitialAdmin(new SetupAdminRequest("owner", "owner@site.local", "StrongPass123!", "Владелец"), CancellationToken.None);
         Assert.IsType<OkObjectResult>(first.Result);

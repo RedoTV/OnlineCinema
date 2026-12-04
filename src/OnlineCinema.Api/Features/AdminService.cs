@@ -245,6 +245,173 @@ public sealed class AdminService(
         return new EpisodeDto(ep.Id, ep.EpisodeNumber, ep.Name, ep.Overview, ep.AirDate, ep.RuntimeMinutes, ep.Rating, null, null, null, ep.VideoTranscodeStatus.ToString());
     }
 
+    public async Task<EpisodeDto> UpdateEpisodeAsync(int episodeId, CreateEpisodeRequest req, CancellationToken ct)
+    {
+        var ep = await db.Episodes.SingleOrDefaultAsync(e => e.Id == episodeId, ct)
+            ?? throw new KeyNotFoundException("Эпизод не найден.");
+
+        if (req.EpisodeNumber > 0 && req.EpisodeNumber != ep.EpisodeNumber)
+        {
+            var conflict = await db.Episodes.AnyAsync(e => e.SeasonId == ep.SeasonId && e.EpisodeNumber == req.EpisodeNumber && e.Id != episodeId, ct);
+            if (conflict) throw new ArgumentException($"Эпизод {req.EpisodeNumber} уже существует в этом сезоне.");
+            ep.EpisodeNumber = req.EpisodeNumber;
+        }
+
+        if (!string.IsNullOrWhiteSpace(req.Name)) ep.Name = req.Name.Trim();
+        ep.Overview = req.Overview?.Trim();
+        ep.AirDate = req.AirDate?.Trim();
+        ep.RuntimeMinutes = req.RuntimeMinutes;
+        await db.SaveChangesAsync(ct);
+
+        return new EpisodeDto(
+            ep.Id,
+            ep.EpisodeNumber,
+            ep.Name,
+            ep.Overview,
+            ep.AirDate,
+            ep.RuntimeMinutes,
+            ep.Rating,
+            MediaUrlHelper.ToDisplayUrl(ep.StillUrl),
+            ep.CustomVideoPath != null ? "/api/media/files/" + ep.CustomVideoPath : null,
+            ep.CustomHlsPlaylistPath != null ? "/api/media/files/" + ep.CustomHlsPlaylistPath : null,
+            ep.VideoTranscodeStatus.ToString());
+    }
+
+    public async Task<List<EpisodeDto>> AddEpisodesBatchAsync(int seasonId, int count, CancellationToken ct)
+    {
+        var season = await db.Seasons.SingleOrDefaultAsync(s => s.Id == seasonId, ct)
+            ?? throw new KeyNotFoundException("Сезон не найден.");
+
+        count = Math.Clamp(count, 1, 50);
+        var maxNum = await db.Episodes
+            .Where(e => e.SeasonId == seasonId)
+            .Select(e => (int?)e.EpisodeNumber)
+            .MaxAsync(ct) ?? 0;
+
+        var added = new List<Episode>();
+        for (var i = 1; i <= count; i++)
+        {
+            var num = maxNum + i;
+            var ep = new Episode
+            {
+                SeasonId = seasonId,
+                EpisodeNumber = num,
+                Name = $"Серия {num}"
+            };
+            db.Episodes.Add(ep);
+            added.Add(ep);
+        }
+
+        await db.SaveChangesAsync(ct);
+        season.EpisodeCount = await db.Episodes.CountAsync(e => e.SeasonId == seasonId, ct);
+        await db.SaveChangesAsync(ct);
+
+        return added.Select(ep => new EpisodeDto(
+            ep.Id, ep.EpisodeNumber, ep.Name, ep.Overview, ep.AirDate, ep.RuntimeMinutes, ep.Rating, null, null, null, ep.VideoTranscodeStatus.ToString())).ToList();
+    }
+
+    public async Task DeleteSeasonAsync(int seasonId, CancellationToken ct)
+    {
+        var season = await db.Seasons.SingleOrDefaultAsync(s => s.Id == seasonId, ct)
+            ?? throw new KeyNotFoundException("Сезон не найден.");
+        db.Seasons.Remove(season);
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task<object> SearchAdminTitlesAsync(
+        string? q, string? kind, string? source, bool? published, int page, int pageSize, CancellationToken ct)
+    {
+        page = Math.Max(1, page);
+        pageSize = Math.Clamp(pageSize, 1, 50);
+
+        var query = db.Titles.AsNoTracking().AsQueryable();
+
+        if (!string.IsNullOrWhiteSpace(kind))
+        {
+            if (kind.Equals("movie", StringComparison.OrdinalIgnoreCase))
+                query = query.Where(t => t.Kind == TitleKind.Movie);
+            else if (kind.Equals("series", StringComparison.OrdinalIgnoreCase))
+                query = query.Where(t => t.Kind == TitleKind.Series);
+        }
+
+        if (!string.IsNullOrWhiteSpace(source))
+        {
+            if (source.Equals("manual", StringComparison.OrdinalIgnoreCase))
+                query = query.Where(t => t.Source == TitleSource.Manual || t.ManualOverride);
+            else if (source.Equals("kinoapi", StringComparison.OrdinalIgnoreCase))
+                query = query.Where(t => t.Source == TitleSource.KinoApi);
+        }
+
+        if (published.HasValue)
+            query = query.Where(t => t.IsPublished == published.Value);
+
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var trimmed = q.Trim();
+            if (int.TryParse(trimmed.TrimStart('#'), out var parsedId))
+            {
+                var term = trimmed.ToLower();
+                query = query.Where(t =>
+                    t.Id == parsedId ||
+                    t.TitleRu.ToLower().Contains(term) ||
+                    (t.TitleOriginal != null && t.TitleOriginal.ToLower().Contains(term)));
+            }
+            else
+            {
+                var term = trimmed.ToLower();
+                query = query.Where(t =>
+                    t.TitleRu.ToLower().Contains(term) ||
+                    (t.TitleOriginal != null && t.TitleOriginal.ToLower().Contains(term)));
+            }
+        }
+
+        query = query.OrderByDescending(t => t.UpdatedAt).ThenByDescending(t => t.Id);
+        var total = await query.CountAsync(ct);
+        var rows = await query
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .Select(t => new
+            {
+                id = t.Id,
+                titleRu = t.TitleRu,
+                titleOriginal = t.TitleOriginal,
+                kind = t.Kind == TitleKind.Series ? "series" : "movie",
+                source = t.Source == TitleSource.Manual ? "manual" : "kinoapi",
+                releaseYear = t.ReleaseYear,
+                posterUrl = t.PosterUrl,
+                kinopoiskRating = t.KinopoiskRating,
+                isPublished = t.IsPublished,
+                isFeatured = t.IsFeatured,
+                manualOverride = t.ManualOverride,
+                videoTranscodeStatus = t.VideoTranscodeStatus.ToString(),
+                hasLocalVideo = t.CustomHlsPlaylistPath != null || t.CustomVideoPath != null,
+                seasonsCount = t.Seasons.Count(),
+                episodesCount = t.Seasons.SelectMany(s => s.Episodes).Count()
+            })
+            .ToListAsync(ct);
+
+        var items = rows.Select(r => new
+        {
+            r.id,
+            r.titleRu,
+            r.titleOriginal,
+            r.kind,
+            r.source,
+            r.releaseYear,
+            posterUrl = MediaUrlHelper.ToDisplayUrl(r.posterUrl),
+            r.kinopoiskRating,
+            r.isPublished,
+            r.isFeatured,
+            r.manualOverride,
+            r.videoTranscodeStatus,
+            r.hasLocalVideo,
+            r.seasonsCount,
+            r.episodesCount
+        }).ToList();
+
+        return new { items, total, page, pageSize, hasMore = page * pageSize < total };
+    }
+
     public async Task DeleteEpisodeAsync(int episodeId, CancellationToken ct)
     {
         var ep = await db.Episodes.Include(e => e.Season).SingleOrDefaultAsync(e => e.Id == episodeId, ct)

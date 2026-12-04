@@ -133,18 +133,18 @@ export function TitleCard({ item, onOpened }: TitleCardProps) {
             )}
           </div>
 
-          <div className="flex items-center gap-1.5 text-[12px] text-[var(--ink-muted)] tabular-nums truncate">
-            <span>{item.kind === 'series' ? 'Сериал' : 'Фильм'}</span>
+          <div className="flex items-center gap-1.5 text-[12px] text-[var(--ink-muted)] tabular-nums overflow-hidden">
+            <span className="shrink-0">{item.kind === 'series' ? 'Сериал' : 'Фильм'}</span>
             {item.releaseYear && (
               <>
-                <span>·</span>
-                <span>{item.releaseYear}</span>
+                <span className="shrink-0">·</span>
+                <span className="shrink-0">{item.releaseYear}</span>
               </>
             )}
             {item.genres[0] && (
               <>
-                <span>·</span>
-                <span className="truncate">{item.genres[0]}</span>
+                <span className="shrink-0">·</span>
+                <span className="min-w-0 truncate">{item.genres[0]}</span>
               </>
             )}
           </div>
