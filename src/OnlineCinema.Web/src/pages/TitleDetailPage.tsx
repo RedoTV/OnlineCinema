@@ -2,7 +2,10 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  ArrowsClockwise,
   BookmarkSimple,
+  CaretLeft,
+  CaretRight,
   Check,
   Heart,
   Play,
@@ -10,14 +13,30 @@ import {
   ThumbsUp,
   Trash,
   WarningCircle,
-  FilmSlate,
 } from '@phosphor-icons/react';
 import { toast } from 'sonner';
 import { cinemaApi, extractErrorMessage } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { VideoPlayer } from '../components/VideoPlayer';
 import { TitleCard } from '../components/TitleCard';
-import type { CommentItem, LibraryStatus, OnlineChoice } from '../types/cinema';
+import { PosterImage } from '../components/PosterImage';
+import { formatRuDate } from '../utils/date';
+import type { CommentItem, LibraryStatus, OnlineChoice, OnlineMenu } from '../types/cinema';
+
+interface OnlineLevel {
+  kind: string;
+  label: string;
+  items: OnlineChoice[];
+  selectedCursor: string | null;
+}
+
+function getLevelLabel(kind: string, items: OnlineChoice[]): string {
+  if (kind === 'voice') return 'Озвучка';
+  if (kind === 'season') return 'Сезон';
+  if (kind === 'episode') return 'Серия';
+  if (kind === 'similar') return 'Вариант';
+  return items.some((i) => i.playable) ? 'Потоки и серии' : 'Раздел';
+}
 
 const STATUS_OPTIONS: { value: LibraryStatus; label: string }[] = [
   { value: 'Watching', label: 'Смотрю' },
@@ -38,8 +57,10 @@ export function TitleDetailPage() {
 
   const [onlineLoading, setOnlineLoading] = useState(false);
   const [onlineError, setOnlineError] = useState<string | null>(null);
-  const [onlineChoices, setOnlineChoices] = useState<OnlineChoice[]>([]);
-  const [activeStream, setActiveStream] = useState<{ src: string; isHls: boolean; label: string } | null>(null);
+  const [onlineVoices, setOnlineVoices] = useState<OnlineChoice[]>([]);
+  const [activeVoiceCursor, setActiveVoiceCursor] = useState<string | null>(null);
+  const [onlineLevels, setOnlineLevels] = useState<OnlineLevel[]>([]);
+  const [activeStream, setActiveStream] = useState<{ src: string; isHls: boolean; label: string; season?: number | null; episode?: number | null } | null>(null);
 
   const [commentBody, setCommentBody] = useState('');
   const [commentSpoiler, setCommentSpoiler] = useState(false);
@@ -158,22 +179,93 @@ export function TitleDetailPage() {
     }
   }, [title, activeSeason, activeEpisode]);
 
+  async function resolveMenuHierarchy(
+    initialMenu: OnlineMenu,
+    prefixLevels: OnlineLevel[],
+    targetSeason?: number | null,
+    targetEpisode?: number | null,
+  ) {
+    const levels: OnlineLevel[] = [...prefixLevels];
+    let currentMenu: OnlineMenu = initialMenu;
+
+    for (let depth = 0; depth <= 3; depth++) {
+      if (currentMenu.items.length === 0) {
+        setOnlineLevels(levels);
+        return;
+      }
+
+      const playables = currentMenu.items.filter((i) => i.playable);
+      if (playables.length > 0) {
+        const matched =
+          targetEpisode != null
+            ? playables.find((i) => i.episode === targetEpisode && (targetSeason == null || i.season === targetSeason))
+            : undefined;
+        const chosen = matched ?? playables[0];
+        levels.push({
+          kind: currentMenu.kind,
+          label: getLevelLabel(currentMenu.kind, currentMenu.items),
+          items: currentMenu.items,
+          selectedCursor: chosen.cursor,
+        });
+        setOnlineLevels(levels);
+        setActiveStream({
+          src: `/api/online-playback/stream/${encodeURIComponent(chosen.cursor)}`,
+          isHls: chosen.isHls,
+          label: chosen.name,
+          season: chosen.season,
+          episode: chosen.episode,
+        });
+        if (chosen.season != null) setSelectedSeasonNum(chosen.season);
+        return;
+      }
+
+      if (depth === 3) {
+        levels.push({
+          kind: currentMenu.kind,
+          label: getLevelLabel(currentMenu.kind, currentMenu.items),
+          items: currentMenu.items,
+          selectedCursor: null,
+        });
+        setOnlineLevels(levels);
+        return;
+      }
+
+      const targetFolder =
+        targetSeason != null
+          ? currentMenu.items.find((i) => i.season === targetSeason || new RegExp(`^0?${targetSeason}\\b`).test(i.name.trim()))
+          : undefined;
+      const chosenFolder = targetFolder ?? currentMenu.items[0];
+      levels.push({
+        kind: currentMenu.kind,
+        label: getLevelLabel(currentMenu.kind, currentMenu.items),
+        items: currentMenu.items,
+        selectedCursor: chosenFolder.cursor,
+      });
+      setOnlineLevels([...levels]);
+
+      currentMenu = await cinemaApi.browseOnlinePlayback(chosenFolder.cursor);
+    }
+  }
+
   async function loadOnlineSources(fresh = false) {
     setOnlineLoading(true);
     setOnlineError(null);
     try {
       const menu = await cinemaApi.openOnlinePlayback(titleId, fresh);
-      setOnlineChoices(menu.items);
-      const firstPlayable = menu.items.find((i) => i.playable);
-      if (firstPlayable) {
-        setActiveStream({
-          src: `/api/online-playback/stream/${encodeURIComponent(firstPlayable.cursor)}`,
-          isHls: firstPlayable.isHls,
-          label: firstPlayable.name,
-        });
-      } else if (menu.items.length === 0) {
+      setOnlineVoices(menu.voices ?? []);
+      setActiveVoiceCursor(null);
+      if (menu.items.length === 0) {
+        setOnlineLevels([]);
+        setActiveStream(null);
         setOnlineError('Онлайн-источники для этого тайтла сейчас не найдены. Вы можете посмотреть трейлер или загрузить свой файл в админке.');
+        return;
       }
+      await resolveMenuHierarchy(
+        menu,
+        [],
+        activeSeason?.seasonNumber ?? null,
+        activeEpisode?.episodeNumber ?? null,
+      );
     } catch (e) {
       setOnlineError(extractErrorMessage(e, 'Источники онлайн-просмотра временно недоступны.'));
     } finally {
@@ -181,32 +273,79 @@ export function TitleDetailPage() {
     }
   }
 
-  async function selectOnlineChoice(choice: OnlineChoice) {
-    if (choice.playable) {
-      setActiveStream({
-        src: `/api/online-playback/stream/${encodeURIComponent(choice.cursor)}`,
-        isHls: choice.isHls,
-        label: choice.name,
-      });
-      return;
-    }
+  async function selectOnlineVoice(voice: OnlineChoice) {
+    setActiveVoiceCursor(voice.cursor);
     setOnlineLoading(true);
     setOnlineError(null);
     try {
-      const next = await cinemaApi.browseOnlinePlayback(choice.cursor);
-      setOnlineChoices(next.items);
-      const first = next.items.find((i) => i.playable);
-      if (first) {
-        setActiveStream({
-          src: `/api/online-playback/stream/${encodeURIComponent(first.cursor)}`,
-          isHls: first.isHls,
-          label: first.name,
-        });
-      }
+      const nextMenu = await cinemaApi.browseOnlinePlayback(voice.cursor);
+      await resolveMenuHierarchy(nextMenu, [], activeSeason?.seasonNumber ?? null, activeEpisode?.episodeNumber ?? null);
     } catch (e) {
       setOnlineError(extractErrorMessage(e));
     } finally {
       setOnlineLoading(false);
+    }
+  }
+
+  async function selectOnlineChoice(levelIndex: number, choice: OnlineChoice) {
+    const keptLevels = onlineLevels.slice(0, levelIndex + 1).map((lvl, idx) =>
+      idx === levelIndex ? { ...lvl, selectedCursor: choice.cursor } : lvl,
+    );
+    if (choice.playable) {
+      setOnlineLevels(keptLevels);
+      setActiveStream({
+        src: `/api/online-playback/stream/${encodeURIComponent(choice.cursor)}`,
+        isHls: choice.isHls,
+        label: choice.name,
+        season: choice.season,
+        episode: choice.episode,
+      });
+      if (choice.season != null) setSelectedSeasonNum(choice.season);
+      return;
+    }
+
+    setOnlineLevels(keptLevels);
+    setOnlineLoading(true);
+    setOnlineError(null);
+    try {
+      const nextMenu = await cinemaApi.browseOnlinePlayback(choice.cursor);
+      if (nextMenu.voices && nextMenu.voices.length > 0) {
+        setOnlineVoices(nextMenu.voices);
+      }
+      await resolveMenuHierarchy(nextMenu, keptLevels);
+    } catch (e) {
+      setOnlineError(extractErrorMessage(e));
+    } finally {
+      setOnlineLoading(false);
+    }
+  }
+
+  const playableLevelIndex = onlineLevels.findIndex((lvl) => lvl.items.some((i) => i.playable));
+  const playableLevel = playableLevelIndex >= 0 ? onlineLevels[playableLevelIndex] : null;
+  const playableItems = playableLevel ? playableLevel.items.filter((i) => i.playable) : [];
+  const currentPlayablePos = playableLevel
+    ? playableItems.findIndex((i) => i.cursor === playableLevel.selectedCursor)
+    : -1;
+  const parentFolderLevelIndex = playableLevelIndex > 0 ? playableLevelIndex - 1 : -1;
+  const parentFolderLevel = parentFolderLevelIndex >= 0 ? onlineLevels[parentFolderLevelIndex] : null;
+  const currentFolderPos = parentFolderLevel
+    ? parentFolderLevel.items.findIndex((i) => i.cursor === parentFolderLevel.selectedCursor)
+    : -1;
+
+  const hasOnlinePrev = currentPlayablePos > 0;
+  const hasOnlineNext =
+    (currentPlayablePos >= 0 && currentPlayablePos + 1 < playableItems.length) ||
+    (currentFolderPos >= 0 && parentFolderLevel !== null && currentFolderPos + 1 < parentFolderLevel.items.length);
+
+  async function stepOnlineEpisode(delta: -1 | 1) {
+    if (!playableLevel || currentPlayablePos < 0) return;
+    const nextPos = currentPlayablePos + delta;
+    if (nextPos >= 0 && nextPos < playableItems.length) {
+      await selectOnlineChoice(playableLevelIndex, playableItems[nextPos]);
+      return;
+    }
+    if (delta > 0 && parentFolderLevel && currentFolderPos >= 0 && currentFolderPos + 1 < parentFolderLevel.items.length) {
+      await selectOnlineChoice(parentFolderLevelIndex, parentFolderLevel.items[currentFolderPos + 1]);
     }
   }
 
@@ -248,20 +387,63 @@ export function TitleDetailPage() {
       title.seasons.findIndex((s) => s.id === activeSeason.id) + 1 < title.seasons.length
     ));
 
+  async function handleGuideEpisodeClick(seasonNum: number, epId: number, epNum: number) {
+    setSelectedSeasonNum(seasonNum);
+    setSelectedEpisodeId(epId);
+
+    if (onlineLevels.length > 0) {
+      const seasonLevelIdx = onlineLevels.findIndex((l) => l.kind === 'season');
+      if (seasonLevelIdx >= 0) {
+        const folder = onlineLevels[seasonLevelIdx].items.find(
+          (i) => i.season === seasonNum || new RegExp(`^0?${seasonNum}\\b`).test(i.name.trim()),
+        );
+        if (folder) {
+          const keptLevels = onlineLevels.slice(0, seasonLevelIdx + 1).map((lvl, idx) =>
+            idx === seasonLevelIdx ? { ...lvl, selectedCursor: folder.cursor } : lvl,
+          );
+          setOnlineLevels(keptLevels);
+          setOnlineLoading(true);
+          try {
+            const nextMenu = await cinemaApi.browseOnlinePlayback(folder.cursor);
+            await resolveMenuHierarchy(nextMenu, keptLevels, seasonNum, epNum);
+            document.getElementById('cinema-player')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          } catch (e) {
+            setOnlineError(extractErrorMessage(e));
+          } finally {
+            setOnlineLoading(false);
+          }
+          return;
+        }
+      }
+
+      if (playableLevelIndex >= 0) {
+        const epChoice = playableItems.find(
+          (i) => i.episode === epNum && (i.season == null || i.season === seasonNum),
+        );
+        if (epChoice) {
+          await selectOnlineChoice(playableLevelIndex, epChoice);
+          document.getElementById('cinema-player')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      }
+    }
+  }
+
   return (
     <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8 pt-8 pb-16 space-y-12">
       {/* Main Info */}
       <section className="grid grid-cols-1 md:grid-cols-12 gap-8 items-start">
         <div className="md:col-span-4 lg:col-span-3">
           <div className="poster-frame aspect-[2/3] w-full">
-            {title.posterUrl ? (
-              <img src={title.posterUrl} alt={title.titleRu} className="h-full w-full object-cover" />
-            ) : (
-              <div className="flex h-full w-full flex-col items-center justify-center gap-2 text-[var(--ink-muted)] p-4">
-                <FilmSlate size={36} />
-                <span className="text-xs text-center">{title.titleRu}</span>
-              </div>
-            )}
+            <PosterImage
+              src={title.posterUrl}
+              fallbackSrc={title.backdropUrl}
+              alt={title.titleRu}
+              title={title.titleRu}
+              subtitle={title.titleOriginal}
+              year={title.releaseYear}
+              kind={title.kind}
+              eager
+            />
           </div>
         </div>
 
@@ -407,8 +589,8 @@ export function TitleDetailPage() {
         </div>
       </section>
 
-      {/* Screening Room / Plyr */}
-      <section className="space-y-4">
+      {/* Screening Room / Video.js 10 */}
+      <section id="cinema-player" className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="font-editorial text-2xl font-semibold">Кинозал и просмотр</h2>
           <div className="inline-flex rounded-xl bg-[var(--bg-subtle)] p-1 border border-[var(--border-subtle)]">
@@ -448,6 +630,7 @@ export function TitleDetailPage() {
               <VideoPlayer
                 src={localVideoSrc}
                 isHls={localVideoIsHls}
+                title={title.kind === 'series' && activeEpisode ? `${title.titleRu} — ${activeEpisode.episodeNumber} серия` : title.titleRu}
                 poster={title.backdropUrl ?? title.posterUrl}
                 skipMarkers={skipMarkersQuery.data}
                 onNextEpisode={hasNextEp ? handleNextEpisode : null}
@@ -471,15 +654,11 @@ export function TitleDetailPage() {
 
           {playerMode === 'trailer' &&
             (title.trailerYoutubeId ? (
-              <div className="overflow-hidden rounded-xl bg-[var(--cinema-stage)] aspect-video">
-                <iframe
-                  title={`Трейлер ${title.titleRu}`}
-                  src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(title.trailerYoutubeId)}`}
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                  allowFullScreen
-                  className="h-full w-full border-0"
-                />
-              </div>
+              <VideoPlayer
+                youtubeId={title.trailerYoutubeId}
+                title={`Трейлер · ${title.titleRu}`}
+                poster={title.backdropUrl ?? title.posterUrl}
+              />
             ) : (
               <div className="py-10 text-center text-sm text-[var(--ink-secondary)]">
                 Трейлер для этого тайтла не найден в Kino API.
@@ -488,10 +667,10 @@ export function TitleDetailPage() {
 
           {playerMode === 'online' && (
             <div className="space-y-4">
-              {!activeStream && !onlineLoading && (
+              {onlineLevels.length === 0 && !activeStream && !onlineLoading && (
                 <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
                   <p className="text-sm text-[var(--ink-secondary)]">
-                    Поиск доступных онлайн-озвучек и потоков через локальный шлюз media-source.
+                    Поиск доступных онлайн-озвучек, сезонов и потоков через шлюз media-source.
                   </p>
                   <button
                     type="button"
@@ -504,7 +683,7 @@ export function TitleDetailPage() {
               )}
 
               {onlineLoading && (
-                <div className="py-8 text-center text-sm text-[var(--ink-secondary)]">Ищем доступные потоки и озвучки…</div>
+                <div className="py-4 text-center text-xs text-[var(--ink-muted)]">Загружаем список сезонов и потоков…</div>
               )}
 
               {onlineError && (
@@ -521,36 +700,104 @@ export function TitleDetailPage() {
               )}
 
               {activeStream && (
-                <div className="space-y-2">
-                  <div className="text-xs font-medium text-[var(--ink-muted)]">
-                    Воспроизводится: <span className="text-[var(--ink-primary)]">{activeStream.label}</span>
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="text-xs font-medium text-[var(--ink-muted)]">
+                      Воспроизводится: <span className="text-[var(--ink-primary)] font-semibold">{activeStream.label}</span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {hasOnlinePrev && (
+                        <button
+                          type="button"
+                          onClick={() => void stepOnlineEpisode(-1)}
+                          className="btn-press inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1 text-xs font-medium text-[var(--ink-secondary)] hover:border-[var(--border-strong)] cursor-pointer"
+                        >
+                          <CaretLeft size={13} /> Пред. серия
+                        </button>
+                      )}
+                      {hasOnlineNext && (
+                        <button
+                          type="button"
+                          onClick={() => void stepOnlineEpisode(1)}
+                          className="btn-press inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1 text-xs font-medium text-[var(--ink-secondary)] hover:border-[var(--border-strong)] cursor-pointer"
+                        >
+                          След. серия <CaretRight size={13} />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => void loadOnlineSources(true)}
+                        className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-[var(--ink-muted)] hover:text-[var(--ink-primary)] cursor-pointer"
+                        title="Обновить список источников"
+                      >
+                        <ArrowsClockwise size={13} /> Обновить
+                      </button>
+                    </div>
                   </div>
                   <VideoPlayer
                     src={activeStream.src}
                     isHls={activeStream.isHls}
+                    title={activeStream.label}
                     poster={title.backdropUrl ?? title.posterUrl}
                     skipMarkers={skipMarkersQuery.data}
-                    onNextEpisode={hasNextEp ? handleNextEpisode : null}
+                    onNextEpisode={hasOnlineNext ? () => void stepOnlineEpisode(1) : null}
                     onProgress={handleProgress}
                   />
                 </div>
               )}
 
-              {onlineChoices.length > 0 && (
-                <div className="flex flex-wrap gap-2 pt-2">
-                  {onlineChoices.map((ch, idx) => (
-                    <button
-                      key={`${ch.name}-${idx}`}
-                      type="button"
-                      onClick={() => void selectOnlineChoice(ch)}
-                      className={`btn-press rounded-lg border px-3 py-1.5 text-xs font-medium cursor-pointer ${
-                        activeStream?.label === ch.name
-                          ? 'bg-[var(--ink-primary)] text-white border-[var(--ink-primary)]'
-                          : 'bg-[var(--bg-canvas)] text-[var(--ink-secondary)] border-[var(--border-subtle)] hover:border-[var(--border-strong)]'
-                      }`}
-                    >
-                      {ch.name}
-                    </button>
+              {/* Persistent Voices & Multi-Level Season / Episode Selectors */}
+              {(onlineVoices.length > 0 || onlineLevels.length > 0) && (
+                <div className="space-y-4 pt-2 border-t border-[var(--border-subtle)]">
+                  {onlineVoices.length > 0 && (
+                    <div className="space-y-2">
+                      <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+                        Озвучка
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {onlineVoices.map((v, idx) => (
+                          <button
+                            key={`${v.name}-${idx}`}
+                            type="button"
+                            onClick={() => void selectOnlineVoice(v)}
+                            className={`btn-press rounded-lg border px-3 py-1.5 text-xs font-medium cursor-pointer ${
+                              activeVoiceCursor === v.cursor
+                                ? 'bg-[var(--ink-primary)] text-white border-[var(--ink-primary)]'
+                                : 'bg-[var(--bg-canvas)] text-[var(--ink-secondary)] border-[var(--border-subtle)] hover:border-[var(--border-strong)]'
+                            }`}
+                          >
+                            {v.name}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {onlineLevels.map((level, lvlIdx) => (
+                    <div key={`${level.kind}-${lvlIdx}`} className="space-y-2">
+                      <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+                        {level.label}
+                      </div>
+                      <div className="flex flex-wrap gap-1.5 max-h-44 overflow-y-auto pr-1">
+                        {level.items.map((ch, idx) => {
+                          const selected = level.selectedCursor === ch.cursor;
+                          return (
+                            <button
+                              key={`${ch.name}-${idx}`}
+                              type="button"
+                              onClick={() => void selectOnlineChoice(lvlIdx, ch)}
+                              className={`btn-press rounded-lg border px-3 py-1.5 text-xs font-medium cursor-pointer tabular-nums ${
+                                selected
+                                  ? 'bg-[var(--accent)] text-white border-[var(--accent)]'
+                                  : 'bg-[var(--bg-canvas)] text-[var(--ink-secondary)] border-[var(--border-subtle)] hover:border-[var(--border-strong)]'
+                              }`}
+                            >
+                              {ch.name}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
                   ))}
                 </div>
               )}
@@ -596,19 +843,19 @@ export function TitleDetailPage() {
                     <button
                       key={ep.id}
                       type="button"
-                      onClick={() => setSelectedEpisodeId(ep.id)}
+                      onClick={() => void handleGuideEpisodeClick(activeSeason.seasonNumber, ep.id, ep.episodeNumber)}
                       className={`flex w-full items-center gap-4 p-4 text-left transition-colors cursor-pointer ${
                         selected ? 'bg-[var(--bg-subtle)]' : 'hover:bg-[var(--bg-subtle)]/50'
                       }`}
                     >
                       <div className="h-14 w-24 shrink-0 overflow-hidden rounded-lg bg-[var(--bg-muted)]">
-                        {ep.stillUrl ? (
-                          <img src={ep.stillUrl} alt="" className="h-full w-full object-cover" />
-                        ) : (
-                          <div className="flex h-full w-full items-center justify-center text-xs text-[var(--ink-muted)] tabular-nums">
-                            E{String(ep.episodeNumber).padStart(2, '0')}
-                          </div>
-                        )}
+                        <PosterImage
+                          src={ep.stillUrl}
+                          alt={ep.name}
+                          title={ep.name}
+                          subtitle={`E${String(ep.episodeNumber).padStart(2, '0')}`}
+                          kind="still"
+                        />
                       </div>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
@@ -647,13 +894,7 @@ export function TitleDetailPage() {
                 className="surface-card p-3 hover:border-[var(--border-strong)] transition-colors space-y-2"
               >
                 <div className="aspect-square w-full overflow-hidden rounded-lg bg-[var(--bg-subtle)]">
-                  {c.photoUrl ? (
-                    <img src={c.photoUrl} alt={c.nameRu} loading="lazy" className="h-full w-full object-cover" />
-                  ) : (
-                    <div className="flex h-full w-full items-center justify-center text-xs text-[var(--ink-muted)]">
-                      {c.nameRu.slice(0, 2).toUpperCase()}
-                    </div>
-                  )}
+                  <PosterImage src={c.photoUrl} alt={c.nameRu} title={c.nameRu} kind="person" />
                 </div>
                 <div>
                   <div className="truncate text-sm font-medium text-[var(--ink-primary)]">{c.nameRu}</div>
@@ -791,7 +1032,7 @@ function CommentCard({
           )}
         </div>
         <span className="text-[var(--ink-muted)] tabular-nums">
-          {new Date(comment.createdAt).toLocaleDateString('ru-RU')}
+          {formatRuDate(comment.createdAt)}
         </span>
       </div>
 
@@ -841,7 +1082,7 @@ function CommentCard({
               <div className="flex items-center gap-2 text-xs">
                 <span className="font-semibold text-[var(--ink-primary)]">{r.displayName}</span>
                 <span className="text-[var(--ink-muted)] tabular-nums">
-                  {new Date(r.createdAt).toLocaleDateString('ru-RU')}
+                  {formatRuDate(r.createdAt)}
                 </span>
               </div>
               <p className="text-sm text-[var(--ink-secondary)]">{r.body}</p>

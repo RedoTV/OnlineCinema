@@ -11,7 +11,7 @@ using OnlineCinema.Api.Infrastructure.Persistence.Entities;
 namespace OnlineCinema.Api.Infrastructure.Media;
 
 public sealed record OnlineChoice(string Name, string Cursor, bool Playable, int? Season, int? Episode, bool IsHls = false);
-public sealed record OnlineMenu(string Kind, IReadOnlyList<OnlineChoice> Items);
+public sealed record OnlineMenu(string Kind, IReadOnlyList<OnlineChoice> Items, IReadOnlyList<OnlineChoice>? Voices = null);
 
 public sealed class OnlinePlaybackGateway(
     CinemaDbContext db,
@@ -251,8 +251,30 @@ public sealed class OnlinePlaybackGateway(
             }
         }
 
+        var voices = new List<OnlineChoice>();
+        if (node["voice"] is JsonArray voiceRows)
+        {
+            foreach (var vRow in voiceRows.Take(40))
+            {
+                if (vRow is not JsonObject vObj) continue;
+                try
+                {
+                    var vUrl = PickStreamUrl(vObj);
+                    if (string.IsNullOrWhiteSpace(vUrl)) continue;
+                    var vLocal = LocalPath(vUrl);
+                    var vName = vObj["name"]?.GetValue<string>() ?? vObj["title"]?.GetValue<string>();
+                    if (string.IsNullOrWhiteSpace(vName)) continue;
+                    voices.Add(new(vName, Protect(vLocal), false, null, null, false));
+                }
+                catch (Exception e) when (e is HttpRequestException or ArgumentException or InvalidOperationException or FormatException)
+                {
+                    logger.LogDebug("Ignoring malformed voice item: {Type}", e.GetType().Name);
+                }
+            }
+        }
+
         if (items.Count == 0) cache.Remove(cacheKey);
-        return new(kind, items);
+        return new(kind, items, voices);
     }
 
     private static string? PickStreamUrl(JsonObject row)

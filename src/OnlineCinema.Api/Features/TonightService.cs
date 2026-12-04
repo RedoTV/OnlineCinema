@@ -274,52 +274,61 @@ public sealed class TonightService(CinemaDbContext db)
             var titleGenres = t.TitleGenres.Select(tg => tg.Genre.Name.ToLowerInvariant()).ToHashSet();
             if (excludedAll.Overlaps(titleGenres)) continue;
 
-            var bestExtRating = Math.Max((double)(t.KinopoiskRating ?? 0m), (double)(t.ImdbRating ?? 0m));
-            var effectiveRating = t.LocalRatingCount > 0 && bestExtRating > 0
-                ? (bestExtRating * 0.75 + (double)t.LocalRatingAvg * 0.25)
-                : bestExtRating > 0 ? bestExtRating : (double)t.LocalRatingAvg;
+            var effectiveRating = new[]
+                {
+                    (double)(t.KinopoiskRating ?? 0m),
+                    (double)(t.ImdbRating ?? 0m),
+                    (double)t.LocalRatingAvg
+                }
+                .Max();
 
             if (request.MinRating.HasValue && (decimal)effectiveRating < request.MinRating.Value)
                 continue;
 
-            var score = 44.0;
-            var reasons = new List<string>();
+            var (score, reasons) = CalculateMatchScore(
+                t,
+                titleGenres,
+                participants,
+                moodSet,
+                effectiveRating,
+                historyPreferredGenres,
+                request.MaxRuntimeMinutes);
 
-            if (effectiveRating >= 8.0)
-            {
-                score += 18;
-                reasons.Add($"Высокий рейтинг {effectiveRating:0.0}");
-            }
-            else if (effectiveRating >= 7.0)
-            {
-                score += 10;
-                reasons.Add($"Уверенная оценка {effectiveRating:0.0}");
-            }
+            scored.Add(new TonightCandidateDto(CatalogService.ToSummary(t), score, reasons));
+        }
 
-            if (moodSet.Count > 0)
-            {
-                var moodHits = titleGenres.Where(g => moodSet.Contains(g)).ToList();
-                if (moodHits.Count > 0)
-                {
-                    score += Math.Min(16, moodHits.Count * 8);
-                    reasons.Add($"Подходит под настроение ({string.Join(", ", moodHits.Take(2))})");
-                }
-            }
+        return scored
+            .OrderByDescending(x => x.MatchScore)
+            .ThenByDescending(x => x.Title.KinopoiskRating ?? x.Title.ImdbRating ?? x.Title.LocalRatingAvg)
+            .Take(8)
+            .ToList();
+    }
 
-            if (historyPreferredGenres.Count > 0 && titleGenres.Overlaps(historyPreferredGenres))
-            {
-                score += 6;
-                reasons.Add("Близко к вашим высоким оценкам");
-            }
+    private static (int Score, List<string> Reasons) CalculateMatchScore(
+        Title title,
+        HashSet<string> titleGenres,
+        List<TonightParticipant> participants,
+        HashSet<string> moodGenres,
+        double effectiveRating,
+        HashSet<string> historyPreferredGenres,
+        int? maxRuntimeMinutes)
+    {
+        var reasons = new List<string>();
 
+        // Criterion 1: Participant genre match (up to 40 pts)
+        int genreScore;
+        if (participants.Any(p => p.PreferredGenres.Count > 0))
+        {
             var matchedParticipants = 0;
-            var matchedGenresSet = new HashSet<string>();
+            var matchedGenreNames = new HashSet<string>();
+
             foreach (var p in participants)
             {
                 var pGenres = p.PreferredGenres
                     .Where(g => !string.IsNullOrWhiteSpace(g))
                     .Select(g => g.Trim().ToLowerInvariant())
                     .ToList();
+
                 if (pGenres.Count == 0)
                 {
                     matchedParticipants++;
@@ -330,43 +339,63 @@ public sealed class TonightService(CinemaDbContext db)
                 if (hits.Count > 0)
                 {
                     matchedParticipants++;
-                    foreach (var h in hits) matchedGenresSet.Add(h);
+                    foreach (var h in hits) matchedGenreNames.Add(h);
                 }
             }
 
-            if (participants.Any(p => p.PreferredGenres.Count > 0))
+            genreScore = (int)Math.Round(40.0 * matchedParticipants / participants.Count);
+            if (matchedGenreNames.Count > 0)
             {
-                var ratio = (double)matchedParticipants / participants.Count;
-                score += ratio * 24.0;
-                if (matchedGenresSet.Count > 0)
-                {
-                    reasons.Add(participants.Count > 1
-                        ? $"Совпадение для {matchedParticipants}/{participants.Count} участников: {string.Join(", ", matchedGenresSet.Take(3))}"
-                        : $"Любимые жанры: {string.Join(", ", matchedGenresSet.Take(3))}");
-                }
+                reasons.Add(participants.Count > 1
+                    ? $"Совпадение для {matchedParticipants} из {participants.Count} участников: {string.Join(", ", matchedGenreNames.Take(3))}"
+                    : $"Любимые жанры: {string.Join(", ", matchedGenreNames.Take(3))}");
             }
-
-            if (request.MaxRuntimeMinutes.HasValue && t.RuntimeMinutes.HasValue)
-            {
-                score += 4;
-                reasons.Add($"Хронометраж {t.RuntimeMinutes} мин");
-            }
-
-            if (reasons.Count == 0)
-            {
-                reasons.Add(t.ReleaseYear.HasValue
-                    ? $"Актуальный выбор из каталога ({t.ReleaseYear})"
-                    : "Редакционный выбор из каталога");
-            }
-
-            var clamped = Math.Clamp((int)Math.Round(score), 40, 99);
-            scored.Add(new TonightCandidateDto(CatalogService.ToSummary(t), clamped, reasons));
+        }
+        else
+        {
+            genreScore = 20;
         }
 
-        return scored
-            .OrderByDescending(x => x.MatchScore)
-            .ThenByDescending(x => x.Title.KinopoiskRating ?? x.Title.ImdbRating ?? x.Title.LocalRatingAvg)
-            .Take(8)
-            .ToList();
+        // Criterion 2: Mood fit (up to 25 pts)
+        int moodScore;
+        if (moodGenres.Count > 0)
+        {
+            var moodHits = titleGenres.Where(moodGenres.Contains).ToList();
+            moodScore = moodHits.Count > 0 ? 25 : 0;
+            if (moodHits.Count > 0)
+                reasons.Add($"Подходит под настроение ({string.Join(", ", moodHits.Take(2))})");
+        }
+        else
+        {
+            moodScore = 15;
+        }
+
+        // Criterion 3: Rating quality (up to 25 pts)
+        var ratingScore = Math.Min(25, (int)Math.Round(effectiveRating * 2.5));
+        if (effectiveRating >= 7.0)
+            reasons.Add($"Рейтинг {effectiveRating:0.0}");
+
+        // Criterion 4: History & runtime bonus (up to 10 pts)
+        var bonusScore = 0;
+        if (historyPreferredGenres.Count > 0 && titleGenres.Overlaps(historyPreferredGenres))
+        {
+            bonusScore = 10;
+            reasons.Add("Близко к вашим высоким оценкам");
+        }
+        else if (maxRuntimeMinutes.HasValue && title.RuntimeMinutes.HasValue && title.RuntimeMinutes.Value <= maxRuntimeMinutes.Value)
+        {
+            bonusScore = 10;
+            reasons.Add($"Укладывается в {title.RuntimeMinutes} мин");
+        }
+
+        if (reasons.Count == 0)
+        {
+            reasons.Add(title.ReleaseYear.HasValue
+                ? $"Выбор из каталога ({title.ReleaseYear})"
+                : "Выбор из каталога");
+        }
+
+        var totalScore = Math.Clamp(genreScore + moodScore + ratingScore + bonusScore, 0, 100);
+        return (totalScore, reasons);
     }
 }

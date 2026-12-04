@@ -4,6 +4,7 @@ import { ArrowRight, Play, Sparkle, Clock } from '@phosphor-icons/react';
 import { cinemaApi } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { TitleCard } from '../components/TitleCard';
+import { PosterImage } from '../components/PosterImage';
 import type { TitleSummary } from '../types/cinema';
 
 export function HomePage() {
@@ -105,7 +106,7 @@ export function HomePage() {
                   className="surface-card flex items-center gap-3.5 p-3 hover:border-[var(--border-strong)] transition-colors"
                 >
                   <div className="h-16 w-11 shrink-0 overflow-hidden rounded-lg bg-[var(--bg-subtle)]">
-                    {c.posterUrl && <img src={c.posterUrl} alt="" className="h-full w-full object-cover" />}
+                    <PosterImage src={c.posterUrl} alt={c.titleRu} title={c.titleRu} kind={c.kind} />
                   </div>
                   <div className="min-w-0 flex-1 space-y-1.5">
                     <div className="truncate text-sm font-medium text-[var(--ink-primary)]">{c.titleRu}</div>
@@ -203,11 +204,9 @@ export function HomePage() {
                 to={`/news/${a.slug}`}
                 className="surface-card overflow-hidden flex flex-col hover:border-[var(--border-strong)] transition-colors"
               >
-                {a.coverUrl && (
-                  <div className="aspect-[16/9] bg-[var(--bg-subtle)] overflow-hidden">
-                    <img src={a.coverUrl} alt={a.title} className="h-full w-full object-cover" />
-                  </div>
-                )}
+                <div className="aspect-[16/9] bg-[var(--bg-subtle)] overflow-hidden">
+                  <PosterImage src={a.coverUrl} alt={a.title} title={a.title} kind="article" />
+                </div>
                 <div className="p-4 space-y-2 flex-1">
                   <div className="text-[11px] font-medium uppercase tracking-wider text-[var(--accent)]">
                     {a.category}
@@ -305,9 +304,16 @@ function SpotlightHero({ item }: { item: TitleSummary }) {
         </div>
 
         <div className="lg:col-span-5 relative min-h-[280px] lg:min-h-[420px] bg-[var(--bg-subtle)] border-t lg:border-t-0 lg:border-l border-[var(--border-subtle)]">
-          {item.backdropUrl || item.posterUrl ? (
-            <img src={item.backdropUrl ?? item.posterUrl ?? ''} alt={item.titleRu} className="h-full w-full object-cover" />
-          ) : null}
+          <PosterImage
+            src={item.backdropUrl ?? item.posterUrl}
+            fallbackSrc={item.posterUrl}
+            alt={item.titleRu}
+            title={item.titleRu}
+            subtitle={item.titleOriginal}
+            year={item.releaseYear}
+            kind={item.kind}
+            eager
+          />
         </div>
       </div>
     </div>

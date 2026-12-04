@@ -4,6 +4,8 @@ import { useInfiniteQuery } from '@tanstack/react-query';
 import { useInView } from 'react-intersection-observer';
 import { MagnifyingGlass } from '@phosphor-icons/react';
 import { cinemaApi } from '../api/client';
+import { PosterImage } from '../components/PosterImage';
+import { formatRuDate } from '../utils/date';
 
 const CATEGORIES = [
   { id: '', label: 'Все материалы' },
@@ -97,17 +99,15 @@ export function NewsPage() {
                 to={`/news/${a.slug}`}
                 className="surface-card overflow-hidden flex flex-col hover:border-[var(--border-strong)] transition-colors"
               >
-                {a.coverUrl && (
-                  <div className="aspect-[16/9] bg-[var(--bg-subtle)] overflow-hidden">
-                    <img src={a.coverUrl} alt={a.title} className="h-full w-full object-cover" />
-                  </div>
-                )}
+                <div className="aspect-[16/9] bg-[var(--bg-subtle)] overflow-hidden">
+                  <PosterImage src={a.coverUrl} alt={a.title} title={a.title} kind="article" />
+                </div>
                 <div className="p-5 space-y-2.5 flex-1 flex flex-col justify-between">
                   <div className="space-y-2">
                     <div className="flex items-center justify-between text-[11px] font-medium uppercase tracking-wider text-[var(--accent)]">
                       <span>{a.category}</span>
                       <span className="text-[var(--ink-muted)] tabular-nums">
-                        {new Date(a.publishedAt).toLocaleDateString('ru-RU')}
+                        {formatRuDate(a.publishedAt)}
                       </span>
                     </div>
                     <h2 className="font-editorial text-xl font-semibold leading-snug text-[var(--ink-primary)]">

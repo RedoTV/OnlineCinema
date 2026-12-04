@@ -1,7 +1,7 @@
 @import 'tailwindcss';
 @import '@fontsource-variable/golos-text';
 @import '@fontsource-variable/lora';
-@import 'plyr/dist/plyr.css';
+@import '@videojs/react/video/skin.css';
 
 :root {
   --bg-canvas: #f8f7f4;
@@ -20,7 +20,8 @@
   --rating-gold: #b07d12;
   --cinema-stage: #0d0d0f;
 
-  --plyr-color-main: #c83e2b;
+  --media-accent: #c83e2b;
+  --media-accent-foreground: #ffffff;
 
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
+import { formatRuDate } from '../utils/date';
 import { MagnifyingGlass } from '@phosphor-icons/react';
 import {
   BarChart,
@@ -213,7 +214,7 @@ export function AnalyticsPage() {
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-medium text-[var(--ink-primary)]">{ev.actor}</span>
                         <span className="text-[var(--ink-muted)] tabular-nums">
-                          {new Date(ev.timestamp).toLocaleDateString('ru-RU')}
+                          {formatRuDate(ev.timestamp, 'd MMM yyyy')}
                         </span>
                       </div>
                       <div className="text-[var(--ink-secondary)]">

@@ -5,6 +5,8 @@ import DOMPurify from 'dompurify';
 import { ArrowLeft } from '@phosphor-icons/react';
 import { cinemaApi } from '../api/client';
 import { TitleCard } from '../components/TitleCard';
+import { PosterImage } from '../components/PosterImage';
+import { formatRuDate } from '../utils/date';
 
 export function ArticlePage() {
   const { slug } = useParams();
@@ -54,7 +56,7 @@ export function ArticlePage() {
           <span>·</span>
           <span>{article.authorName}</span>
           <span>·</span>
-          <span>{new Date(article.publishedAt).toLocaleDateString('ru-RU')}</span>
+          <span>{formatRuDate(article.publishedAt)}</span>
         </div>
 
         <h1 className="font-editorial text-3xl sm:text-5xl font-semibold leading-tight text-[var(--ink-primary)]">
@@ -67,8 +69,8 @@ export function ArticlePage() {
       </div>
 
       {article.coverUrl && (
-        <div className="overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]">
-          <img src={article.coverUrl} alt={article.title} className="w-full max-h-[460px] object-cover" />
+        <div className="overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)] aspect-[16/9] max-h-[460px]">
+          <PosterImage src={article.coverUrl} alt={article.title} title={article.title} kind="article" eager />
         </div>
       )}
 

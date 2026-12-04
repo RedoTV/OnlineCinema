@@ -1,8 +1,8 @@
 import { useParams, Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { User } from '@phosphor-icons/react';
 import { cinemaApi } from '../api/client';
 import { TitleCard } from '../components/TitleCard';
+import { PosterImage } from '../components/PosterImage';
 
 export function PersonPage() {
   const { id } = useParams();
@@ -38,13 +38,7 @@ export function PersonPage() {
     <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 pt-8 pb-16 space-y-10">
       <div className="surface-card p-6 sm:p-8 flex flex-col sm:flex-row gap-6 items-start">
         <div className="h-44 w-32 shrink-0 overflow-hidden rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)]">
-          {person.photoUrl ? (
-            <img src={person.photoUrl} alt={person.nameRu} className="h-full w-full object-cover" />
-          ) : (
-            <div className="flex h-full w-full items-center justify-center text-[var(--ink-muted)]">
-              <User size={36} />
-            </div>
-          )}
+          <PosterImage src={person.photoUrl} alt={person.nameRu} title={person.nameRu} kind="person" eager />
         </div>
         <div className="space-y-2">
           <h1 className="font-editorial text-3xl sm:text-4xl font-semibold">{person.nameRu}</h1>

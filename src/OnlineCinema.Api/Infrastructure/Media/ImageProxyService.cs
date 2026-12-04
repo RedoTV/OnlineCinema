@@ -79,61 +79,81 @@ public sealed class ImageProxyService(
             }
         }
 
-        try
-        {
-            var client = httpClientFactory.CreateClient("ImageProxy");
-            var currentUri = uri;
-            HttpResponseMessage? resp = null;
+        int[] retryDelaysMs = [250, 600];
+        var client = httpClientFactory.CreateClient("ImageProxy");
 
-            for (var hops = 0; hops < 3; hops++)
+        for (var attempt = 0; attempt <= retryDelaysMs.Length; attempt++)
+        {
+            HttpResponseMessage? resp = null;
+            try
+            {
+                var currentUri = uri;
+                for (var hops = 0; hops < 3; hops++)
+                {
+                    resp?.Dispose();
+                    resp = await client.GetAsync(currentUri, HttpCompletionOption.ResponseHeadersRead, ct);
+                    var status = (int)resp.StatusCode;
+                    if (status is >= 300 and < 400 && resp.Headers.Location is { } loc)
+                    {
+                        var nextUri = loc.IsAbsoluteUri ? loc : new Uri(currentUri, loc);
+                        if (!IsAllowedImageUrl(nextUri.AbsoluteUri, out var safeNext) || safeNext is null)
+                        {
+                            resp.Dispose();
+                            return null;
+                        }
+                        currentUri = safeNext;
+                        continue;
+                    }
+                    break;
+                }
+
+                using (resp)
+                {
+                    if (resp is null) continue;
+
+                    if ((int)resp.StatusCode >= 500 && attempt < retryDelaysMs.Length)
+                    {
+                        await Task.Delay(retryDelaysMs[attempt], ct);
+                        continue;
+                    }
+
+                    if (!resp.IsSuccessStatusCode) return null;
+
+                    var mediaType = resp.Content.Headers.ContentType?.MediaType ?? "image/jpeg";
+                    if (!AllowedContentTypes.Contains(mediaType)) return null;
+                    if (resp.Content.Headers.ContentLength > MaxImageBytes) return null;
+
+                    await using var stream = await resp.Content.ReadAsStreamAsync(ct);
+                    using var ms = new MemoryStream();
+                    var buf = new byte[16_384];
+                    int read;
+                    while ((read = await stream.ReadAsync(buf, ct)) > 0)
+                    {
+                        if (ms.Length + read > MaxImageBytes) return null;
+                        ms.Write(buf, 0, read);
+                    }
+
+                    var bytes = ms.ToArray();
+                    if (bytes.Length == 0) return null;
+
+                    await File.WriteAllBytesAsync(dataPath, bytes, ct);
+                    await File.WriteAllTextAsync(metaPath, mediaType, ct);
+                    return (bytes, mediaType);
+                }
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested && ex is HttpRequestException or TaskCanceledException)
             {
                 resp?.Dispose();
-                resp = await client.GetAsync(currentUri, HttpCompletionOption.ResponseHeadersRead, ct);
-                var status = (int)resp.StatusCode;
-                if (status is >= 300 and < 400 && resp.Headers.Location is { } loc)
+                if (attempt < retryDelaysMs.Length)
                 {
-                    var nextUri = loc.IsAbsoluteUri ? loc : new Uri(currentUri, loc);
-                    if (!IsAllowedImageUrl(nextUri.AbsoluteUri, out var safeNext) || safeNext is null)
-                    {
-                        resp.Dispose();
-                        return null;
-                    }
-                    currentUri = safeNext;
+                    await Task.Delay(retryDelaysMs[attempt], ct);
                     continue;
                 }
-                break;
-            }
-
-            using (resp)
-            {
-                if (resp is null || !resp.IsSuccessStatusCode) return null;
-
-                var mediaType = resp.Content.Headers.ContentType?.MediaType ?? "image/jpeg";
-                if (!AllowedContentTypes.Contains(mediaType)) return null;
-                if (resp.Content.Headers.ContentLength > MaxImageBytes) return null;
-
-                await using var stream = await resp.Content.ReadAsStreamAsync(ct);
-                using var ms = new MemoryStream();
-                var buf = new byte[16_384];
-                int read;
-                while ((read = await stream.ReadAsync(buf, ct)) > 0)
-                {
-                    if (ms.Length + read > MaxImageBytes) return null;
-                    ms.Write(buf, 0, read);
-                }
-
-                var bytes = ms.ToArray();
-                if (bytes.Length == 0) return null;
-
-                await File.WriteAllBytesAsync(dataPath, bytes, ct);
-                await File.WriteAllTextAsync(metaPath, mediaType, ct);
-                return (bytes, mediaType);
+                logger.LogDebug("Image proxy failed for {Host}: {Error}", uri.Host, ex.Message);
+                return null;
             }
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
-        {
-            logger.LogDebug("Image proxy failed for {Host}: {Error}", uri.Host, ex.Message);
-            return null;
-        }
+
+        return null;
     }
 }

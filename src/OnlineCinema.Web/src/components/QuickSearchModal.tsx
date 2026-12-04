@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Command } from 'cmdk';
-import { MagnifyingGlass, X, FilmSlate, ArrowRight, Compass, Sparkle, Newspaper } from '@phosphor-icons/react';
+import { MagnifyingGlass, X, ArrowRight, Compass, Sparkle, Newspaper } from '@phosphor-icons/react';
 import { cinemaApi } from '../api/client';
+import { PosterImage } from './PosterImage';
 import type { SuggestItem } from '../types/cinema';
 
 interface QuickSearchModalProps {
@@ -155,13 +156,13 @@ function QuickSearchPalette({ onClose }: { onClose: () => void }) {
                       className="flex items-center gap-3 rounded-xl px-2.5 py-2 text-left aria-selected:bg-[var(--bg-subtle)] cursor-pointer"
                     >
                       <div className="h-12 w-8 shrink-0 overflow-hidden rounded-md bg-[var(--bg-muted)]">
-                        {item.posterUrl ? (
-                          <img src={item.posterUrl} alt="" className="h-full w-full object-cover" />
-                        ) : (
-                          <div className="flex h-full w-full items-center justify-center text-[var(--ink-muted)]">
-                            <FilmSlate size={15} />
-                          </div>
-                        )}
+                        <PosterImage
+                          src={item.posterUrl}
+                          alt={item.titleRu}
+                          title={item.titleRu}
+                          year={item.year}
+                          kind={item.kind}
+                        />
                       </div>
                       <div className="min-w-0 flex-1">
                         <div className="truncate text-sm font-medium text-[var(--ink-primary)]">{item.titleRu}</div>

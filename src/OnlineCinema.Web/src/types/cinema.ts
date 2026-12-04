@@ -253,6 +253,7 @@ export interface OnlineChoice {
 export interface OnlineMenu {
   kind: string;
   items: OnlineChoice[];
+  voices?: OnlineChoice[] | null;
 }
 
 export interface SkipMarkers {

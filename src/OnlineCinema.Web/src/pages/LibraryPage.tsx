@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 import { cinemaApi } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { TitleCard } from '../components/TitleCard';
+import { PosterImage } from '../components/PosterImage';
 import type { LibraryStatus } from '../types/cinema';
 
 const TABS: { id: string; label: string }[] = [
@@ -151,7 +152,7 @@ export function LibraryPage() {
                   className="surface-card flex items-center gap-3.5 p-3 hover:border-[var(--border-strong)] transition-colors"
                 >
                   <div className="h-16 w-11 shrink-0 overflow-hidden rounded-lg bg-[var(--bg-subtle)]">
-                    {c.posterUrl && <img src={c.posterUrl} alt="" className="h-full w-full object-cover" />}
+                    <PosterImage src={c.posterUrl} alt={c.titleRu} title={c.titleRu} kind={c.kind} />
                   </div>
                   <div className="min-w-0 flex-1 space-y-1.5">
                     <div className="truncate text-sm font-medium text-[var(--ink-primary)]">{c.titleRu}</div>

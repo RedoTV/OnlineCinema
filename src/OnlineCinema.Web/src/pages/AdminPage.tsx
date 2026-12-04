@@ -16,6 +16,8 @@ import { toast } from 'sonner';
 import { cinemaApi, extractErrorMessage } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { RichEditor } from '../components/RichEditor';
+import { PosterImage } from '../components/PosterImage';
+import { formatRuDate } from '../utils/date';
 import type { TitleDetail, TitleSummary } from '../types/cinema';
 
 type AdminTab = 'sync' | 'manual' | 'articles' | 'directories' | 'moderation';
@@ -524,7 +526,7 @@ export function AdminPage() {
                   <div key={i} className="flex items-center justify-between gap-4 py-3">
                     <div className="flex items-center gap-3 min-w-0">
                       <div className="h-12 w-8 shrink-0 overflow-hidden rounded bg-[var(--bg-subtle)]">
-                        {item.posterUrl && <img src={item.posterUrl} alt="" className="h-full w-full object-cover" />}
+                        <PosterImage src={item.posterUrl} alt={item.titleRu} title={item.titleRu} year={item.releaseYear} kind={item.kind} />
                       </div>
                       <div className="min-w-0">
                         <div className="truncate text-sm font-medium">{item.titleRu}</div>
@@ -1018,7 +1020,7 @@ export function AdminPage() {
                     <Link to={`/news/${a.slug}`} className="font-medium truncate block hover:text-[var(--accent)]">
                       {a.title}
                     </Link>
-                    <div className="text-[var(--ink-muted)]">{a.category} · {new Date(a.publishedAt).toLocaleDateString('ru-RU')}</div>
+                    <div className="text-[var(--ink-muted)]">{a.category} · {formatRuDate(a.publishedAt)}</div>
                   </div>
                   <div className="flex items-center gap-1.5">
                     <button

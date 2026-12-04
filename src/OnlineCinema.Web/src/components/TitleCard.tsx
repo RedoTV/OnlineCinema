@@ -1,10 +1,11 @@
 import { useState, type MouseEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { BookmarkSimple, Check, FilmSlate } from '@phosphor-icons/react';
+import { BookmarkSimple, Check } from '@phosphor-icons/react';
 import { toast } from 'sonner';
 import { cinemaApi } from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import { PosterImage } from './PosterImage';
 import type { LibraryStatus, TitleSummary } from '../types/cinema';
 
 interface TitleCardProps {
@@ -91,19 +92,15 @@ export function TitleCard({ item, onOpened }: TitleCardProps) {
         className="w-full text-left focus:outline-none cursor-pointer disabled:opacity-70"
       >
         <div className="poster-frame aspect-[2/3] w-full">
-          {item.posterUrl ? (
-            <img
-              src={item.posterUrl}
-              alt={item.titleRu}
-              loading="lazy"
-              className="h-full w-full object-cover"
-            />
-          ) : (
-            <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-[var(--bg-subtle)] text-[var(--ink-muted)] p-4 text-center">
-              <FilmSlate size={28} weight="regular" />
-              <span className="text-xs font-medium line-clamp-2">{item.titleRu}</span>
-            </div>
-          )}
+          <PosterImage
+            src={item.posterUrl}
+            fallbackSrc={item.backdropUrl}
+            alt={item.titleRu}
+            title={item.titleRu}
+            subtitle={item.titleOriginal}
+            year={item.releaseYear}
+            kind={item.kind}
+          />
 
           {effectiveStatus && (
             <span className="absolute top-2 left-2 rounded-md bg-[var(--ink-primary)]/90 px-2 py-0.5 text-[10px] font-medium text-white">
