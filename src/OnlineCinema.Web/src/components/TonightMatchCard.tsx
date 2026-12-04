@@ -5,6 +5,9 @@ import type { TonightCandidate } from '../types/cinema';
 export function TonightMatchCard({ pick }: { pick: TonightCandidate }) {
   const t = pick.title;
   const rating = t.kinopoiskRating ?? t.imdbRating ?? (t.localRatingCount > 0 ? t.localRatingAvg : null);
+  const matched = pick.matchedGenres ?? [];
+  const missing = pick.missingGenres ?? [];
+  const isStrictFullMatch = pick.isExactMatch !== false && missing.length === 0;
 
   const posterBox = (
     <div className="poster-frame w-24 sm:w-28 aspect-[2/3] shrink-0">
@@ -26,8 +29,16 @@ export function TonightMatchCard({ pick }: { pick: TonightCandidate }) {
 
       <div className="min-w-0 flex-1 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="inline-flex items-center rounded-lg bg-[var(--accent-soft)] px-2.5 py-1 text-xs font-semibold text-[var(--accent)] tabular-nums">
-            Совпадение {pick.matchScore}%
+          <span
+            className="inline-flex items-center rounded-lg px-2.5 py-1 text-xs font-semibold tabular-nums"
+            style={{
+              backgroundColor: isStrictFullMatch && matched.length > 0 ? 'rgba(30, 126, 52, 0.11)' : 'var(--accent-soft)',
+              color: isStrictFullMatch && matched.length > 0 ? 'var(--rating-kp)' : 'var(--accent)',
+            }}
+          >
+            {isStrictFullMatch && matched.length > 0
+              ? `Точное совпадение · ${pick.matchScore}%`
+              : `Сходство ${pick.matchScore}%`}
           </span>
           {rating !== null && rating > 0 && (
             <span
@@ -62,6 +73,27 @@ export function TonightMatchCard({ pick }: { pick: TonightCandidate }) {
             {t.genres.length > 0 ? ` · ${t.genres.slice(0, 3).join(', ')}` : ''}
           </div>
         </div>
+
+        {(matched.length > 0 || missing.length > 0) && (
+          <div className="flex flex-wrap gap-1.5 text-[11px]">
+            {matched.map((g) => (
+              <span
+                key={`m-${g}`}
+                className="rounded-md bg-[var(--bg-subtle)] px-2 py-0.5 font-medium text-[var(--ink-primary)]"
+              >
+                ✓ {g}
+              </span>
+            ))}
+            {missing.map((g) => (
+              <span
+                key={`x-${g}`}
+                className="rounded-md border border-[var(--border-subtle)] px-2 py-0.5 text-[var(--ink-muted)] line-through"
+              >
+                {g}
+              </span>
+            ))}
+          </div>
+        )}
 
         <ul className="space-y-1 text-xs text-[var(--ink-secondary)]">
           {pick.reasons.map((r, i) => (

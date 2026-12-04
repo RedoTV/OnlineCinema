@@ -315,4 +315,76 @@ public sealed class IntegrationFeaturesTests : IDisposable
         await adminSvc.DeleteUserAsync(admin.Id, viewer.Id, CancellationToken.None);
         Assert.Null(await _db.Users.SingleOrDefaultAsync(u => u.Id == viewer.Id));
     }
+
+    [Fact]
+    public async Task Pagination_TonightTensorMatcher_AndDemoSeeder_WorkAsExpected()
+    {
+        // 1. Kino API collection pagination with 20-item page cap & 250 total
+        var colNode = JsonNode.Parse("""{"data":[{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}],"meta":{"page":1,"total":250}}""");
+        var meta = KinoApiParser.ParseMetaPagination(colNode, 20, 1, 24);
+        Assert.Equal(250, meta.Total);
+        Assert.Equal(20, meta.Limit);
+        Assert.True(meta.HasNext);
+
+        // 2. Tonight multi-genre strict AND + TensorPrimitives CosineSimilarity + fallback
+        var gComedy = new Genre { Name = "комедия", Slug = "comedy" };
+        var gSciFi = new Genre { Name = "фантастика", Slug = "scifi" };
+        var gDrama = new Genre { Name = "драма", Slug = "drama" };
+        _db.Genres.AddRange(gComedy, gSciFi, gDrama);
+        await _db.SaveChangesAsync();
+
+        var bothGenres = new Title { TitleRu = "Назад в будущее", Kind = TitleKind.Movie, Source = TitleSource.Manual, ReleaseYear = 1985, KinopoiskRating = 8.6m, BackdropUrl = "https://image.tmdb.org/t/p/original/1.jpg" };
+        var onlyComedy = new Title { TitleRu = "Чистая комедия", Kind = TitleKind.Movie, Source = TitleSource.Manual, ReleaseYear = 2020, KinopoiskRating = 8.9m, BackdropUrl = "https://image.tmdb.org/t/p/original/2.jpg" };
+        var onlySciFi = new Title { TitleRu = "Чистая фантастика", Kind = TitleKind.Movie, Source = TitleSource.Manual, ReleaseYear = 2021, KinopoiskRating = 8.8m, BackdropUrl = "https://image.tmdb.org/t/p/original/3.jpg" };
+        _db.Titles.AddRange(bothGenres, onlyComedy, onlySciFi);
+        await _db.SaveChangesAsync();
+
+        _db.TitleGenres.AddRange(
+            new TitleGenre { TitleId = bothGenres.Id, GenreId = gComedy.Id },
+            new TitleGenre { TitleId = bothGenres.Id, GenreId = gSciFi.Id },
+            new TitleGenre { TitleId = onlyComedy.Id, GenreId = gComedy.Id },
+            new TitleGenre { TitleId = onlySciFi.Id, GenreId = gSciFi.Id });
+        await _db.SaveChangesAsync();
+
+        var tonight = new TonightService(_db);
+        var strictPicks = await tonight.RecommendAsync(
+            new TonightRequest(null, null, null, null, null, null, true,
+                [new TonightParticipant("Вы", ["комедия", "фантастика"], [])], "all"),
+            null, CancellationToken.None);
+
+        Assert.Single(strictPicks);
+        Assert.Equal("Назад в будущее", strictPicks[0].Title.TitleRu);
+        Assert.True(strictPicks[0].IsExactMatch);
+        Assert.Equal(2, strictPicks[0].MatchedGenres!.Count);
+        Assert.Empty(strictPicks[0].MissingGenres!);
+
+        var anyPicks = await tonight.RecommendAsync(
+            new TonightRequest(null, null, null, null, null, null, true,
+                [new TonightParticipant("Вы", ["комедия", "фантастика"], [])], "any"),
+            null, CancellationToken.None);
+
+        Assert.Equal(3, anyPicks.Count);
+        Assert.Equal("Назад в будущее", anyPicks[0].Title.TitleRu);
+        Assert.True(anyPicks[0].MatchScore > anyPicks[1].MatchScore);
+
+        var impossibleStrict = await tonight.RecommendAsync(
+            new TonightRequest(null, null, null, null, null, null, true,
+                [new TonightParticipant("Вы", ["комедия", "фантастика", "драма"], [])], "all"),
+            null, CancellationToken.None);
+        Assert.All(impossibleStrict, p => Assert.False(p.IsExactMatch));
+
+        // 3. DemoCommunitySeeder is idempotent and populates users, articles, views, comments, ratings
+        var cfg = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["SEED_DEMO_DATA"] = "true" }).Build();
+        await OnlineCinema.Api.Infrastructure.Seeding.DemoCommunitySeeder.SeedIfEnabledAsync(_db, cfg, NullLogger.Instance, CancellationToken.None);
+        var usersFirst = await _db.Users.CountAsync();
+        var articlesFirst = await _db.Articles.CountAsync();
+        var commentsFirst = await _db.Comments.CountAsync();
+        Assert.Equal(20, usersFirst);
+        Assert.Equal(12, articlesFirst);
+        Assert.True(commentsFirst >= 4);
+
+        await OnlineCinema.Api.Infrastructure.Seeding.DemoCommunitySeeder.SeedIfEnabledAsync(_db, cfg, NullLogger.Instance, CancellationToken.None);
+        Assert.Equal(usersFirst, await _db.Users.CountAsync());
+        Assert.Equal(articlesFirst, await _db.Articles.CountAsync());
+    }
 }

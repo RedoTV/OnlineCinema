@@ -49,11 +49,14 @@ public sealed class TonightController(TonightService tonight) : ControllerBase
     }
 
     [HttpPost("rooms/{code}/recommend")]
-    public async Task<ActionResult<List<TonightCandidateDto>>> RecommendRoom(string code, CancellationToken ct)
+    public async Task<ActionResult<List<TonightCandidateDto>>> RecommendRoom(
+        string code,
+        [FromQuery] string? genreMatchMode = null,
+        CancellationToken ct = default)
     {
         try
         {
-            return Ok(await tonight.RecommendForRoomAsync(code, ct));
+            return Ok(await tonight.RecommendForRoomAsync(code, genreMatchMode, ct));
         }
         catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
     }

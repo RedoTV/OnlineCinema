@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main, v3/clean-slate, develop]
+  pull_request:
+    branches: [master, main, v3/clean-slate, develop]
+
+jobs:
+  backend:
+    name: Backend (.NET 10)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - name: Restore & Test
+        run: dotnet test OnlineCinema.slnx -c Release
+
+  frontend:
+    name: Frontend (React 19 + Vite 7)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src/OnlineCinema.Web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: src/OnlineCinema.Web/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npx tsc --noEmit
+      - run: npm test
+      - run: npm run build

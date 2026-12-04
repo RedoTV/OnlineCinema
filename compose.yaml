@@ -60,6 +60,7 @@ services:
       DataProtection__KeysPath: "/app/dpkeys"
       OnlinePlayback__Enabled: "true"
       OnlinePlayback__BaseUrl: "http://media-source:18118"
+      SEED_DEMO_DATA: "${SEED_DEMO_DATA:-true}"
     volumes:
       - oc_v3_uploads:/app/uploads
       - oc_v3_imgcache:/app/cache/images

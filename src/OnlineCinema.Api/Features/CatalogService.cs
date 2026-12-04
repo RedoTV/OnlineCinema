@@ -377,22 +377,34 @@ public sealed class CatalogService(
         return new(enriched, remote.Total, remote.Page, remote.Limit, remote.HasNext);
     }
 
-    public async Task<PagedResponse<TitleSummaryDto>> GetCalendarAsync(string? kind, int limit, int? currentUserId, CancellationToken ct)
+    public async Task<PagedResponse<TitleSummaryDto>> GetCalendarAsync(string? kind, int page, int limit, int? currentUserId, CancellationToken ct)
     {
+        page = Math.Clamp(page, 1, 4);
+        limit = Math.Clamp(limit, 1, 50);
         TitleKind? k = kind?.ToLowerInvariant() switch
         {
             "movie" => TitleKind.Movie,
             "series" or "tv" => TitleKind.Series,
             _ => null
         };
-        var from = DateTimeOffset.UtcNow.AddDays(-7).ToString("yyyy-MM-dd");
-        var to = DateTimeOffset.UtcNow.AddDays(60).ToString("yyyy-MM-dd");
+        var (startOffset, endOffset) = page switch
+        {
+            1 => (-7, 30),
+            2 => (31, 75),
+            3 => (76, 135),
+            _ => (136, 210)
+        };
+        var now = DateTimeOffset.UtcNow;
+        var from = now.AddDays(startOffset).ToString("yyyy-MM-dd");
+        var to = now.AddDays(endOffset).ToString("yyyy-MM-dd");
         var remote = await kinoApi.GetCalendarAsync(from, to, k, limit, ct);
         var sourceItems = remote.Items;
         var watchable = sourceItems.Where(IsWatchableCatalogCard).ToList();
         if (watchable.Count >= 6) sourceItems = watchable;
         var enriched = await EnrichCardsAsync(sourceItems, currentUserId, ct);
-        return new(enriched, remote.Total, 1, limit, false);
+        var hasMore = page < 4 && enriched.Count > 0;
+        var total = hasMore ? Math.Max(remote.Total, page * limit + 1) : (page - 1) * limit + enriched.Count;
+        return new(enriched, total, page, limit, hasMore);
     }
 
     private static bool IsWatchableCatalogCard(KinoTitleCard c) =>

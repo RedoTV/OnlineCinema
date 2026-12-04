@@ -115,10 +115,11 @@ public sealed class CatalogController(CatalogService catalog) : ControllerBase
     [HttpGet("calendar")]
     public async Task<ActionResult<PagedResponse<TitleSummaryDto>>> Calendar(
         [FromQuery] string? kind = null,
-        [FromQuery] int limit = 36,
+        [FromQuery] int page = 1,
+        [FromQuery] int limit = 24,
         CancellationToken ct = default)
     {
-        return Ok(await catalog.GetCalendarAsync(kind, limit, User.GetUserId(), ct));
+        return Ok(await catalog.GetCalendarAsync(kind, page, limit, User.GetUserId(), ct));
     }
 }
 

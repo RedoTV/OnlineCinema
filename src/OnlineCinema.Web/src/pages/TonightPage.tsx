@@ -25,6 +25,7 @@ export function TonightPage() {
   const [maxRuntime, setMaxRuntime] = useState<string>('150');
   const [minRating, setMinRating] = useState<string>('7.0');
   const [excludeWatched, setExcludeWatched] = useState(true);
+  const [genreMatchMode, setGenreMatchMode] = useState<'all' | 'any'>('all');
   const [participants, setParticipants] = useState<TonightParticipant[]>([
     { name: 'Участник 1', preferredGenres: [], excludedGenres: [] },
   ]);
@@ -47,6 +48,7 @@ export function TonightPage() {
         minRating: minRating ? Number(minRating) : null,
         excludeWatched,
         participants,
+        genreMatchMode,
       }),
   });
 
@@ -67,7 +69,7 @@ export function TonightPage() {
     onError: (e) => toast.error(extractErrorMessage(e)),
   });
 
-  const availableGenres = (filtersQuery.data?.localGenres ?? []).slice(0, 14).map((g) => g.name);
+  const availableGenres = (filtersQuery.data?.localGenres ?? []).slice(0, 24).map((g) => g.name);
 
   function addParticipant() {
     if (participants.length >= 5) return;
@@ -182,6 +184,7 @@ export function TonightPage() {
                 value={joinCode}
                 onChange={(e) => setJoinCode(e.target.value)}
                 placeholder="Например: a1b2c3d4"
+                aria-label="Код комнаты"
                 className="flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-sm"
               />
               <button
@@ -262,6 +265,40 @@ export function TonightPage() {
             </div>
 
             <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="text-xs font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+                    Логика совпадения жанров
+                  </div>
+                  <p className="text-xs text-[var(--ink-secondary)]">
+                    Векторное сравнение вкусов с поддержкой строгого пересечения выбранных жанров.
+                  </p>
+                </div>
+
+                <div className="inline-flex rounded-xl bg-[var(--bg-subtle)] p-1 border border-[var(--border-subtle)] text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setGenreMatchMode('all')}
+                    className={`rounded-lg px-3 py-1.5 font-medium cursor-pointer ${
+                      genreMatchMode === 'all' ? 'bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-xs' : 'text-[var(--ink-secondary)]'
+                    }`}
+                  >
+                    Все выбранные вместе (И)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setGenreMatchMode('any')}
+                    className={`rounded-lg px-3 py-1.5 font-medium cursor-pointer ${
+                      genreMatchMode === 'any' ? 'bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-xs' : 'text-[var(--ink-secondary)]'
+                    }`}
+                  >
+                    Умный компромисс (ИЛИ)
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
                   <Users size={15} /> Участники ({participants.length}/5)
@@ -284,12 +321,13 @@ export function TonightPage() {
                       <input
                         type="text"
                         value={p.name}
+                        aria-label={`Имя участника ${idx + 1}`}
                         onChange={(e) =>
                           setParticipants((prev) =>
                             prev.map((item, i) => (i === idx ? { ...item, name: e.target.value } : item)),
                           )
                         }
-                        className="bg-transparent text-sm font-medium text-[var(--ink-primary)] focus:outline-none"
+                        className="bg-transparent text-sm font-medium text-[var(--ink-primary)] rounded px-1 focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
                       />
                       {participants.length > 1 && (
                         <button
@@ -330,6 +368,20 @@ export function TonightPage() {
                             );
                           })}
                         </div>
+                        {(p.preferredGenres.length > 0 || p.excludedGenres.length > 0) && (
+                          <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-[var(--ink-secondary)]">
+                            {p.preferredGenres.length > 0 && (
+                              <span>
+                                Хочу: <strong className="text-[var(--ink-primary)]">{p.preferredGenres.join(', ')}</strong>
+                              </span>
+                            )}
+                            {p.excludedGenres.length > 0 && (
+                              <span>
+                                Исключить: <strong className="text-[var(--accent)]">{p.excludedGenres.join(', ')}</strong>
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
@@ -361,9 +413,25 @@ export function TonightPage() {
 
           {mutation.data && (
             <section className="space-y-4">
-              <h2 className="font-editorial text-2xl font-semibold">
-                {mutation.data.length > 0 ? 'Подходящие варианты на вечер' : 'Совпадений не найдено'}
-              </h2>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-editorial text-2xl font-semibold">
+                  {mutation.data.length > 0 ? 'Подходящие варианты на вечер' : 'Совпадений не найдено'}
+                </h2>
+                {mutation.data.length > 0 && (
+                  <span className="text-xs text-[var(--ink-muted)] tabular-nums">
+                    Найдено вариантов: {mutation.data.length}
+                  </span>
+                )}
+              </div>
+
+              {genreMatchMode === 'all' &&
+                mutation.data.length > 0 &&
+                mutation.data.every((r) => r.isExactMatch === false) && (
+                  <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--accent-soft)] px-4 py-3 text-xs text-[var(--ink-primary)]">
+                    Точного пересечения со всеми выбранными жанрами и ограничениями не нашлось — показаны наиболее близкие по векторному сходству варианты.
+                  </div>
+                )}
+
               {mutation.data.length === 0 ? (
                 <div className="surface-card p-6 text-sm text-[var(--ink-secondary)]">
                   Попробуйте ослабить ограничения по рейтингу, длительности или исключённым жанрам.

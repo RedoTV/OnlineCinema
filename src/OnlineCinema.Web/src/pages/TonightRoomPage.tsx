@@ -16,6 +16,7 @@ export function TonightRoomPage() {
   const [preferredGenres, setPreferredGenres] = useState<string[]>([]);
   const [excludedGenres, setExcludedGenres] = useState<string[]>([]);
   const [includeHistory, setIncludeHistory] = useState(Boolean(user));
+  const [genreMatchMode, setGenreMatchMode] = useState<'all' | 'any'>('all');
 
   const roomQuery = useQuery({
     queryKey: ['tonight-room', code],
@@ -45,12 +46,12 @@ export function TonightRoomPage() {
   });
 
   const recommendMutation = useMutation({
-    mutationFn: () => cinemaApi.recommendRoom(code!),
+    mutationFn: () => cinemaApi.recommendRoom(code!, genreMatchMode),
     onError: (e) => toast.error(extractErrorMessage(e)),
   });
 
   const room = roomQuery.data;
-  const availableGenres = (filtersQuery.data?.localGenres ?? []).slice(0, 14).map((g) => g.name);
+  const availableGenres = (filtersQuery.data?.localGenres ?? []).slice(0, 24).map((g) => g.name);
 
   function cycleGenre(genre: string) {
     if (!preferredGenres.includes(genre) && !excludedGenres.includes(genre)) {
@@ -201,21 +202,51 @@ export function TonightRoomPage() {
             )}
           </div>
 
-          <button
-            type="button"
-            disabled={recommendMutation.isPending}
-            onClick={() => recommendMutation.mutate()}
-            className="btn-press w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-5 py-2.5 text-sm font-medium text-white cursor-pointer"
-          >
-            <Sparkle size={16} weight="fill" />
-            {recommendMutation.isPending ? 'Подбираем…' : 'Подобрать для всей компании'}
-          </button>
+          <div className="space-y-2.5">
+            <div className="inline-flex w-full rounded-xl bg-[var(--bg-subtle)] p-1 border border-[var(--border-subtle)] text-[11px]">
+              <button
+                type="button"
+                onClick={() => setGenreMatchMode('all')}
+                className={`flex-1 rounded-lg px-2 py-1 font-medium cursor-pointer ${
+                  genreMatchMode === 'all' ? 'bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-xs' : 'text-[var(--ink-secondary)]'
+                }`}
+              >
+                Для всех сразу (И)
+              </button>
+              <button
+                type="button"
+                onClick={() => setGenreMatchMode('any')}
+                className={`flex-1 rounded-lg px-2 py-1 font-medium cursor-pointer ${
+                  genreMatchMode === 'any' ? 'bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-xs' : 'text-[var(--ink-secondary)]'
+                }`}
+              >
+                Компромисс (ИЛИ)
+              </button>
+            </div>
+
+            <button
+              type="button"
+              disabled={recommendMutation.isPending}
+              onClick={() => recommendMutation.mutate()}
+              className="btn-press w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-5 py-2.5 text-sm font-medium text-white cursor-pointer"
+            >
+              <Sparkle size={16} weight="fill" />
+              {recommendMutation.isPending ? 'Подбираем…' : 'Подобрать для всей компании'}
+            </button>
+          </div>
         </div>
       </div>
 
       {recommendMutation.data && (
         <section className="space-y-4">
           <h2 className="font-editorial text-2xl font-semibold">Общий выбор комнаты</h2>
+          {genreMatchMode === 'all' &&
+            recommendMutation.data.length > 0 &&
+            recommendMutation.data.every((r) => r.isExactMatch === false) && (
+              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--accent-soft)] px-4 py-3 text-xs text-[var(--ink-primary)]">
+                Строгого пересечения интересов всех участников не нашлось — показаны наиболее близкие компромиссные варианты.
+              </div>
+            )}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             {recommendMutation.data.map((pick) => (
               <TonightMatchCard key={pick.title.localId ?? pick.title.titleRu} pick={pick} />

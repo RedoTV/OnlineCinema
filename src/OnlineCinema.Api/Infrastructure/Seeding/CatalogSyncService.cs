@@ -67,7 +67,7 @@ public sealed class CatalogSyncService(
             using var scope = scopeFactory.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<CinemaDbContext>();
             await UnpublishUnwatchableStubsAsync(db, logger, stoppingToken);
-            await EnsureInitialArticlesAsync(db, logger, stoppingToken);
+            await DemoCommunitySeeder.SeedIfEnabledAsync(db, configuration, logger, stoppingToken);
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
@@ -189,134 +189,8 @@ public sealed class CatalogSyncService(
         return stubs.Count;
     }
 
-    public static async Task EnsureInitialArticlesAsync(CinemaDbContext db, ILogger logger, CancellationToken ct)
-    {
-        if (await db.Articles.AnyAsync(ct)) return;
-
-        var author = await db.Users
-            .OrderByDescending(u => u.Role == UserRole.Admin)
-            .ThenBy(u => u.Id)
-            .FirstOrDefaultAsync(ct);
-        if (author is null) return;
-
-        var sampleTitles = await db.Titles.AsNoTracking()
-            .Include(t => t.TitleGenres).ThenInclude(tg => tg.Genre)
-            .Where(t => t.IsPublished && t.BackdropUrl != null)
-            .OrderByDescending(t => t.KinopoiskRating ?? t.ImdbRating ?? 0)
-            .Take(80)
-            .ToListAsync(ct);
-
-        if (sampleTitles.Count == 0) return;
-
-        var topMovies = sampleTitles.Where(t => t.Kind == TitleKind.Movie).Take(6).ToList();
-        var topSeries = sampleTitles.Where(t => t.Kind == TitleKind.Series).Take(6).ToList();
-        var sciFi = sampleTitles
-            .Where(t => t.TitleGenres.Any(g => g.Genre.Name.Contains("фантастик", StringComparison.OrdinalIgnoreCase) || g.Genre.Name.Contains("триллер", StringComparison.OrdinalIgnoreCase)))
-            .Take(6)
-            .ToList();
-        var classics = sampleTitles
-            .Where(t => t.ReleaseYear is >= 1990 and <= 2010)
-            .Take(6)
-            .ToList();
-
-        var now = DateTimeOffset.UtcNow;
-        var seedArticles = new (string Slug, string Title, string Summary, string Category, string Html, List<Title> Linked, int DaysAgo)[]
-        {
-            (
-                "kak-sobrat-idealnyj-kinovecher",
-                "Как собрать идеальный киновечер: гид по жанрам и настроениям",
-                "Почему компании друзей сложно договориться о фильме и как система совместного подбора решает этот спор за пару кликов.",
-                "editorial",
-                """
-                <p>Выбор фильма в компании часто занимает больше времени, чем сам просмотр. Чтобы вечер не превратился в бесконечное пролистывание каталога, достаточно разделить предпочтения на три простых критерия: общее настроение, предельная длительность и жанры-исключения.</p>
-                <h2>С чего начать подбор</h2>
-                <p>Откройте раздел «Кино на вечер» и создайте комнату с приглашением по ссылке. Каждый участник отмечает только один-два желаемых жанра и то, что точно не хочется смотреть сегодня.</p>
-                <blockquote>Главное правило хорошего киновечера — сначала убрать неподходящее, а уже потом выбирать лучшее из оставшегося.</blockquote>
-                <ul>
-                  <li>Для уютного вечера подойдут комедии, приключения и семейное кино до 120 минут.</li>
-                  <li>Для динамики — триллеры, детективы и фантастика с рейтингом от 7.5.</li>
-                  <li>Спорные новинки лучше оставить для сольного просмотра или отложить в «В планы».</li>
-                </ul>
-                """,
-                sciFi.Count > 0 ? sciFi : topMovies,
-                1
-            ),
-            (
-                "zolotoj-fond-serialov",
-                "Золотой фонд сериалов: шоу, которые изменили телевидение",
-                "От культовых ситкомов 90-х до масштабных драматических саг: подборка сериалов, к которым хочется возвращаться.",
-                "selection",
-                """
-                <p>Хороший сериал держится не только на громкой завязке, но и на ритме внутри каждого сезона. В нашей редакции собраны шоу, которые выдержали проверку временем и отлично смотрятся и в первом, и в пятом сезоне.</p>
-                <h2>Почему мы пересматриваем проверенные сезоны</h2>
-                <p>Сильные ансамбли персонажей и чёткая драматургия позволяют быстро вернуться в историю с любой серии. В карточке каждого сериала на Кинотеке вы можете переключаться между сезонами прямо возле плеера и сохранять прогресс по каждой серии.</p>
-                """,
-                topSeries.Count > 0 ? topSeries : topMovies,
-                3
-            ),
-            (
-                "glavnye-nakhodki-kataloga",
-                "Главные находки каталога: что посмотреть в первую очередь",
-                "Свежий разбор самых высоко оценённых фильмов и сериалов каталога по версиям зрителей Кинопоиска и IMDb.",
-                "news",
-                """
-                <p>Гибридный каталог Кинотеки объединяет проверенную базу редакции с полной витриной Kino API. Мы отобрали несколько ярких лент с высокими зрительскими оценками, которые стоит добавить в список «В планах» уже на этих выходных.</p>
-                <h2>На что обратить внимание</h2>
-                <p>Используйте быстрый поиск <strong>⌘K</strong> или фильтры в каталоге по рейтингу и стране, а понравившиеся карточки добавляйте в библиотеку одной кнопкой прямо с постера.</p>
-                """,
-                topMovies,
-                5
-            ),
-            (
-                "pochemu-klassika-90h-i-2000h-ne-stareet",
-                "Почему кино 90-х и 2000-х до сих пор держит зрителя сильнее блокбастеров",
-                "Разбираем магию практических эффектов, живых диалогов и камерной режиссуры на примере ключевых лент рубежа веков.",
-                "review",
-                """
-                <p>Конец девяностых и двухтысячные подарили кинематографу редкий баланс авторского высказывания и большого зрительского кино. В этих фильмах почти нет лишнего визуального шума — каждая сцена работает на характер и напряжение.</p>
-                <h2>Секрет долговечности</h2>
-                <p>Когда сценарий опирается на конфликт характеров, а не только на масштаб графики, фильм остаётся актуальным спустя двадцать и тридцать лет. Ниже — несколько эталонных картин эпохи, доступных в нашем каталоге.</p>
-                """,
-                classics.Count > 0 ? classics : topMovies,
-                8
-            )
-        };
-
-        foreach (var (slug, title, summary, category, html, linked, daysAgo) in seedArticles)
-        {
-            var cover = linked.FirstOrDefault(x => !string.IsNullOrWhiteSpace(x.BackdropUrl))?.BackdropUrl
-                ?? sampleTitles.FirstOrDefault()?.BackdropUrl;
-
-            var article = new Article
-            {
-                Slug = slug,
-                Title = title,
-                Summary = summary,
-                Category = category,
-                CoverUrl = cover,
-                ContentHtml = html.Trim(),
-                AuthorId = author.Id,
-                IsPublished = true,
-                PublishedAt = now.AddDays(-daysAgo),
-                CreatedAt = now.AddDays(-daysAgo),
-                UpdatedAt = now.AddDays(-daysAgo)
-            };
-            db.Articles.Add(article);
-            await db.SaveChangesAsync(ct);
-
-            foreach (var t in linked.Take(5).DistinctBy(x => x.Id))
-            {
-                db.ArticleTitles.Add(new ArticleTitle
-                {
-                    ArticleId = article.Id,
-                    TitleId = t.Id
-                });
-            }
-            await db.SaveChangesAsync(ct);
-        }
-
-        logger.LogInformation("Seeded {Count} initial editorial articles.", seedArticles.Length);
-    }
+    public static Task EnsureInitialArticlesAsync(CinemaDbContext db, ILogger logger, CancellationToken ct) =>
+        DemoCommunitySeeder.EnsureEditorialArticlesAsync(db, logger, ct);
 
     public async Task<(int UpdatedCount, string? NextCursor)> RunIncrementalCursorSyncAsync(CancellationToken ct)
     {

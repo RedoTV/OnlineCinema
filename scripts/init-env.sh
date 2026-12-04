@@ -33,7 +33,8 @@ POSTGRES_PORT=5432
 
 ASPNETCORE_ENVIRONMENT=Production
 ConnectionStrings__DefaultConnection=Host=db;Port=5432;Database=onlinecinema;Username=cinema;Password=${PG_PASS}
-ENABLE_API_DOCS=false
+ENABLE_API_DOCS=true
+SEED_DEMO_DATA=true
 
 JwtSettings__Secret=${JWT_SECRET}
 JwtSettings__Issuer=OnlineCinema

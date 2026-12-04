@@ -253,6 +253,9 @@ export interface TonightCandidate {
   title: TitleSummary;
   matchScore: number;
   reasons: string[];
+  matchedGenres?: string[];
+  missingGenres?: string[];
+  isExactMatch?: boolean;
 }
 
 export interface SelectionParticipant {

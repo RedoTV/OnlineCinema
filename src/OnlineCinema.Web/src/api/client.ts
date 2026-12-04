@@ -143,8 +143,8 @@ export const cinemaApi = {
   getAnime: (page = 1, limit = 24) =>
     api.get<PagedResponse<TitleSummary>>('/catalog/anime', { params: { page, limit } }).then((r) => r.data),
 
-  getCalendar: (kind?: string, limit = 36) =>
-    api.get<PagedResponse<TitleSummary>>('/catalog/calendar', { params: { kind, limit } }).then((r) => r.data),
+  getCalendar: (kind?: string, limit = 24, page = 1) =>
+    api.get<PagedResponse<TitleSummary>>('/catalog/calendar', { params: { kind, limit, page } }).then((r) => r.data),
 
   // Titles & People
   getTitle: (id: number) => api.get<TitleDetail>(`/titles/${id}`).then((r) => r.data),
@@ -212,6 +212,7 @@ export const cinemaApi = {
     minRating?: number | null;
     excludeWatched: boolean;
     participants: TonightParticipant[];
+    genreMatchMode?: 'all' | 'any';
   }) => api.post<TonightCandidate[]>('/tonight/recommend', payload).then((r) => r.data),
   createRoom: (payload: {
     name: string;
@@ -226,8 +227,8 @@ export const cinemaApi = {
     api.post<SelectionRoom>(`/tonight/rooms/${code}/participants`, payload).then((r) => r.data),
   removeRoomParticipant: (code: string, participantId: number) =>
     api.delete<SelectionRoom>(`/tonight/rooms/${code}/participants/${participantId}`).then((r) => r.data),
-  recommendRoom: (code: string) =>
-    api.post<TonightCandidate[]>(`/tonight/rooms/${code}/recommend`).then((r) => r.data),
+  recommendRoom: (code: string, genreMatchMode: 'all' | 'any' = 'all') =>
+    api.post<TonightCandidate[]>(`/tonight/rooms/${code}/recommend`, null, { params: { genreMatchMode } }).then((r) => r.data),
 
   // Articles / Journal
   getArticles: (params?: { category?: string; q?: string; page?: number; pageSize?: number }) =>

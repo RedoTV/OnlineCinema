@@ -311,10 +311,32 @@ public static class KinoApiParser
         var meta = root?["meta"] as JsonObject;
         var total = TryInt(meta?["total"]) ?? TryInt(meta?["count"]) ?? fallbackCount;
         var page = TryInt(meta?["page"]) ?? defaultPage;
-        var limit = TryInt(meta?["limit"]) ?? defaultLimit;
-        var hasNext = meta?["hasNext"] is JsonValue hn && hn.TryGetValue<bool>(out var b)
-            ? b
-            : fallbackCount >= limit && limit > 0;
+        var rawLimit = TryInt(meta?["limit"])
+            ?? TryInt(meta?["perPage"])
+            ?? TryInt(meta?["per_page"])
+            ?? TryInt(meta?["pageSize"]);
+        // Upstream collections cap at 20 items per page even when limit=24 is requested.
+        var limit = rawLimit ?? (fallbackCount > 0 && fallbackCount < defaultLimit && total > fallbackCount
+            ? fallbackCount
+            : defaultLimit);
+        var totalPages = TryInt(meta?["totalPages"])
+            ?? TryInt(meta?["total_pages"])
+            ?? TryInt(meta?["pages"]);
+        var explicitHasNext = meta?["hasNext"]
+            ?? meta?["hasMore"]
+            ?? meta?["has_next"]
+            ?? meta?["has_more"];
+
+        bool hasNext;
+        if (explicitHasNext is JsonValue hn && hn.TryGetValue<bool>(out var b))
+            hasNext = b && fallbackCount > 0;
+        else if (totalPages.HasValue)
+            hasNext = page < totalPages.Value && fallbackCount > 0;
+        else if (total > fallbackCount && fallbackCount > 0)
+            hasNext = (page * limit) < total;
+        else
+            hasNext = fallbackCount >= limit && limit > 0;
+
         return (total, page, limit, hasNext);
     }
 

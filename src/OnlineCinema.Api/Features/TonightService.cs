@@ -1,3 +1,4 @@
+using System.Numerics.Tensors;
 using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
 using OnlineCinema.Api.Infrastructure.Persistence;
@@ -18,7 +19,8 @@ public sealed record TonightRequest(
     int? YearTo,
     decimal? MinRating,
     bool ExcludeWatched,
-    List<TonightParticipant> Participants);
+    List<TonightParticipant> Participants,
+    string? GenreMatchMode = "all");
 
 public sealed record CreateRoomRequest(
     string Name,
@@ -37,7 +39,10 @@ public sealed record JoinRoomParticipantRequest(
 public sealed record TonightCandidateDto(
     TitleSummaryDto Title,
     int MatchScore,
-    List<string> Reasons);
+    List<string> Reasons,
+    List<string>? MatchedGenres = null,
+    List<string>? MissingGenres = null,
+    bool IsExactMatch = true);
 
 public sealed class TonightService(CinemaDbContext db)
 {
@@ -172,7 +177,10 @@ public sealed class TonightService(CinemaDbContext db)
         return (await GetRoomAsync(code, ct))!;
     }
 
-    public async Task<List<TonightCandidateDto>> RecommendForRoomAsync(string code, CancellationToken ct)
+    public Task<List<TonightCandidateDto>> RecommendForRoomAsync(string code, CancellationToken ct) =>
+        RecommendForRoomAsync(code, null, ct);
+
+    public async Task<List<TonightCandidateDto>> RecommendForRoomAsync(string code, string? genreMatchMode, CancellationToken ct)
     {
         var room = await db.SelectionRooms
             .AsNoTracking()
@@ -198,7 +206,8 @@ public sealed class TonightService(CinemaDbContext db)
             room.YearTo,
             room.MinRating,
             room.ExcludeWatched,
-            participants);
+            participants,
+            string.IsNullOrWhiteSpace(genreMatchMode) ? "all" : genreMatchMode.Trim().ToLowerInvariant());
 
         return await ComputeRecommendationsAsync(req, historyUserIds, ct);
     }
@@ -235,7 +244,6 @@ public sealed class TonightService(CinemaDbContext db)
             watchedIds = ids.ToHashSet();
         }
 
-        // Pull high-rated genres from consenting participants' watch history
         HashSet<string> historyPreferredGenres = [];
         if (historyUserIds.Count > 0)
         {
@@ -253,20 +261,54 @@ public sealed class TonightService(CinemaDbContext db)
             }
         }
 
-        var participants = request.Participants.Count > 0
-            ? request.Participants.Take(5).ToList()
-            : [new TonightParticipant("Вы", [], [])];
+        var participants = (request.Participants.Count > 0
+                ? request.Participants.Take(5)
+                : [new TonightParticipant("Вы", [], [])])
+            .Select(p => new TonightParticipant(
+                p.Name,
+                p.PreferredGenres.Where(g => !string.IsNullOrWhiteSpace(g)).Select(g => g.Trim().ToLowerInvariant()).Distinct().ToList(),
+                p.ExcludedGenres.Where(g => !string.IsNullOrWhiteSpace(g)).Select(g => g.Trim().ToLowerInvariant()).Distinct().ToList()))
+            .ToList();
 
-        var excludedAll = participants
-            .SelectMany(p => p.ExcludedGenres)
-            .Where(g => !string.IsNullOrWhiteSpace(g))
-            .Select(g => g.Trim().ToLowerInvariant())
-            .ToHashSet();
+        var excludedAll = participants.SelectMany(p => p.ExcludedGenres).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var strictAllMode = !string.Equals(request.GenreMatchMode, "any", StringComparison.OrdinalIgnoreCase);
+
+        // Build shared genre taste vector using participant votes, mood weights, and personal history
+        var allRequestedGenres = participants
+            .SelectMany(p => p.PreferredGenres)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
 
         MoodGenreMap.TryGetValue(request.Mood ?? string.Empty, out var moodGenres);
         var moodSet = moodGenres?.ToHashSet(StringComparer.OrdinalIgnoreCase) ?? [];
 
-        var scored = new List<TonightCandidateDto>();
+        var featureWeights = new Dictionary<string, float>(StringComparer.OrdinalIgnoreCase);
+        foreach (var p in participants)
+        {
+            foreach (var g in p.PreferredGenres)
+            {
+                featureWeights[g] = featureWeights.GetValueOrDefault(g) + 1.0f;
+            }
+        }
+        foreach (var g in moodSet)
+        {
+            if (!excludedAll.Contains(g) && !featureWeights.ContainsKey(g))
+                featureWeights[g] = 0.45f;
+        }
+        foreach (var g in historyPreferredGenres)
+        {
+            if (!excludedAll.Contains(g) && !featureWeights.ContainsKey(g))
+                featureWeights[g] = 0.30f;
+        }
+
+        var vocab = featureWeights.Keys.ToList();
+        var targetVector = vocab.Select(g => featureWeights[g]).ToArray();
+        var hasTargetFeatures = vocab.Count > 0;
+        var activeParticipants = participants.Where(p => p.PreferredGenres.Count > 0).ToList();
+
+        var evaluated = new List<(TonightCandidateDto Dto, bool AllRequestedPresent, float Cosine, double Rating, int Views)>();
+        var titleVector = hasTargetFeatures ? new float[vocab.Count] : [];
+
         foreach (var t in candidates)
         {
             if (watchedIds.Contains(t.Id)) continue;
@@ -275,127 +317,144 @@ public sealed class TonightService(CinemaDbContext db)
             if (excludedAll.Overlaps(titleGenres)) continue;
 
             var effectiveRating = new[]
-                {
-                    (double)(t.KinopoiskRating ?? 0m),
-                    (double)(t.ImdbRating ?? 0m),
-                    (double)t.LocalRatingAvg
-                }
-                .Max();
+            {
+                (double)(t.KinopoiskRating ?? 0m),
+                (double)(t.ImdbRating ?? 0m),
+                (double)t.LocalRatingAvg
+            }.Max();
 
             if (request.MinRating.HasValue && (decimal)effectiveRating < request.MinRating.Value)
                 continue;
 
-            var (score, reasons) = CalculateMatchScore(
+            var matchedGenres = allRequestedGenres.Where(titleGenres.Contains).ToList();
+            var missingGenres = allRequestedGenres.Where(g => !titleGenres.Contains(g)).ToList();
+
+            var participantsSatisfied = activeParticipants.Count(p => p.PreferredGenres.Any(titleGenres.Contains));
+            var allParticipantsSatisfied = activeParticipants.Count == 0 || participantsSatisfied == activeParticipants.Count;
+            var allRequestedPresent = allRequestedGenres.Count == 0 || missingGenres.Count == 0;
+
+            // Solo user or multi-genre strict check requires all selected genres to be present;
+            // multi-participant group requires every participant satisfied and strongly prefers all selected genres together.
+            var isExactMatch = activeParticipants.Count <= 1
+                ? allRequestedPresent
+                : allParticipantsSatisfied;
+
+            float cosine = 0f;
+            if (hasTargetFeatures)
+            {
+                for (var i = 0; i < vocab.Count; i++)
+                    titleVector[i] = titleGenres.Contains(vocab[i]) ? 1.0f : 0.0f;
+
+                cosine = TensorPrimitives.Norm(titleVector) > 0f
+                    ? TensorPrimitives.CosineSimilarity(targetVector, titleVector)
+                    : 0f;
+            }
+
+            var matchScore = hasTargetFeatures
+                ? Math.Clamp((int)Math.Round(cosine * 100f), 1, 100)
+                : Math.Clamp((int)Math.Round(effectiveRating * 10.0), 1, 100);
+
+            var reasons = BuildReasons(
                 t,
                 titleGenres,
-                participants,
+                allRequestedGenres,
+                matchedGenres,
+                missingGenres,
+                activeParticipants.Count,
+                participantsSatisfied,
                 moodSet,
-                effectiveRating,
                 historyPreferredGenres,
+                effectiveRating,
                 request.MaxRuntimeMinutes);
 
-            scored.Add(new TonightCandidateDto(CatalogService.ToSummary(t), score, reasons));
+            var dto = new TonightCandidateDto(
+                CatalogService.ToSummary(t),
+                matchScore,
+                reasons,
+                matchedGenres,
+                missingGenres,
+                isExactMatch);
+
+            evaluated.Add((dto, allRequestedPresent, cosine, effectiveRating, t.ViewCount));
         }
 
-        return scored
-            .OrderByDescending(x => x.MatchScore)
-            .ThenByDescending(x => x.Title.KinopoiskRating ?? x.Title.ImdbRating ?? x.Title.LocalRatingAvg)
-            .Take(8)
+        List<(TonightCandidateDto Dto, bool AllRequestedPresent, float Cosine, double Rating, int Views)> pool;
+        if (strictAllMode && allRequestedGenres.Count > 0)
+        {
+            var exactHits = evaluated.Where(x => x.Dto.IsExactMatch).ToList();
+            pool = exactHits.Count > 0 ? exactHits : evaluated;
+        }
+        else
+        {
+            pool = evaluated;
+        }
+
+        return pool
+            .OrderByDescending(x => x.AllRequestedPresent)
+            .ThenByDescending(x => x.Dto.IsExactMatch)
+            .ThenByDescending(x => x.Cosine)
+            .ThenByDescending(x => x.Rating)
+            .ThenByDescending(x => x.Views)
+            .Take(12)
+            .Select(x => x.Dto)
             .ToList();
     }
 
-    private static (int Score, List<string> Reasons) CalculateMatchScore(
+    private static List<string> BuildReasons(
         Title title,
         HashSet<string> titleGenres,
-        List<TonightParticipant> participants,
+        List<string> allRequestedGenres,
+        List<string> matchedGenres,
+        List<string> missingGenres,
+        int activeParticipantsCount,
+        int participantsSatisfied,
         HashSet<string> moodGenres,
-        double effectiveRating,
         HashSet<string> historyPreferredGenres,
+        double effectiveRating,
         int? maxRuntimeMinutes)
     {
         var reasons = new List<string>();
 
-        // Criterion 1: Participant genre match (up to 40 pts)
-        int genreScore;
-        if (participants.Any(p => p.PreferredGenres.Count > 0))
+        if (allRequestedGenres.Count > 0)
         {
-            var matchedParticipants = 0;
-            var matchedGenreNames = new HashSet<string>();
-
-            foreach (var p in participants)
+            if (missingGenres.Count == 0)
             {
-                var pGenres = p.PreferredGenres
-                    .Where(g => !string.IsNullOrWhiteSpace(g))
-                    .Select(g => g.Trim().ToLowerInvariant())
-                    .ToList();
-
-                if (pGenres.Count == 0)
-                {
-                    matchedParticipants++;
-                    continue;
-                }
-
-                var hits = pGenres.Where(titleGenres.Contains).ToList();
-                if (hits.Count > 0)
-                {
-                    matchedParticipants++;
-                    foreach (var h in hits) matchedGenreNames.Add(h);
-                }
+                reasons.Add($"Все выбранные жанры: {string.Join(", ", matchedGenres.Take(4))}");
+            }
+            else if (matchedGenres.Count > 0)
+            {
+                reasons.Add($"Совпали {matchedGenres.Count} из {allRequestedGenres.Count} жанров: {string.Join(", ", matchedGenres.Take(3))}");
             }
 
-            genreScore = (int)Math.Round(40.0 * matchedParticipants / participants.Count);
-            if (matchedGenreNames.Count > 0)
+            if (activeParticipantsCount > 1)
             {
-                reasons.Add(participants.Count > 1
-                    ? $"Совпадение для {matchedParticipants} из {participants.Count} участников: {string.Join(", ", matchedGenreNames.Take(3))}"
-                    : $"Любимые жанры: {string.Join(", ", matchedGenreNames.Take(3))}");
+                reasons.Add($"Учитывает интересы {participantsSatisfied} из {activeParticipantsCount} участников");
             }
         }
-        else
-        {
-            genreScore = 20;
-        }
 
-        // Criterion 2: Mood fit (up to 25 pts)
-        int moodScore;
         if (moodGenres.Count > 0)
         {
             var moodHits = titleGenres.Where(moodGenres.Contains).ToList();
-            moodScore = moodHits.Count > 0 ? 25 : 0;
             if (moodHits.Count > 0)
                 reasons.Add($"Подходит под настроение ({string.Join(", ", moodHits.Take(2))})");
         }
-        else
-        {
-            moodScore = 15;
-        }
 
-        // Criterion 3: Rating quality (up to 25 pts)
-        var ratingScore = Math.Min(25, (int)Math.Round(effectiveRating * 2.5));
+        if (historyPreferredGenres.Count > 0 && titleGenres.Overlaps(historyPreferredGenres))
+            reasons.Add("Близко к вашим высоким оценкам");
+
         if (effectiveRating >= 7.0)
             reasons.Add($"Рейтинг {effectiveRating:0.0}");
 
-        // Criterion 4: History & runtime bonus (up to 10 pts)
-        var bonusScore = 0;
-        if (historyPreferredGenres.Count > 0 && titleGenres.Overlaps(historyPreferredGenres))
-        {
-            bonusScore = 10;
-            reasons.Add("Близко к вашим высоким оценкам");
-        }
-        else if (maxRuntimeMinutes.HasValue && title.RuntimeMinutes.HasValue && title.RuntimeMinutes.Value <= maxRuntimeMinutes.Value)
-        {
-            bonusScore = 10;
-            reasons.Add($"Укладывается в {title.RuntimeMinutes} мин");
-        }
+        if (maxRuntimeMinutes.HasValue && title.RuntimeMinutes.HasValue && title.RuntimeMinutes.Value <= maxRuntimeMinutes.Value)
+            reasons.Add($"Длительность {title.RuntimeMinutes} мин");
 
         if (reasons.Count == 0)
         {
             reasons.Add(title.ReleaseYear.HasValue
-                ? $"Выбор из каталога ({title.ReleaseYear})"
+                ? $"Популярно в каталоге ({title.ReleaseYear})"
                 : "Выбор из каталога");
         }
 
-        var totalScore = Math.Clamp(genreScore + moodScore + ratingScore + bonusScore, 0, 100);
-        return (totalScore, reasons);
+        return reasons;
     }
 }
