@@ -543,7 +543,7 @@ public sealed class AdminService(
             var term = q.Trim().ToLower();
             query = query.Where(p => p.NameRu.ToLower().Contains(term) || (p.NameEn != null && p.NameEn.ToLower().Contains(term)));
         }
-        return await query.OrderBy(p => p.NameRu).Take(60)
+        return await query.OrderBy(p => p.NameRu).Take(120)
             .Select(p => new
             {
                 id = p.Id,
@@ -623,18 +623,41 @@ public sealed class AdminService(
                 email = u.Email,
                 displayName = u.DisplayName,
                 role = u.Role.ToString(),
-                createdAt = u.CreatedAt
+                createdAt = u.CreatedAt,
+                libraryCount = u.LibraryEntries.Count,
+                ratingsCount = u.Ratings.Count,
+                commentsCount = u.Comments.Count
             })
             .ToListAsync(ct);
     }
 
-    public async Task UpdateUserRoleAsync(int userId, string roleRaw, CancellationToken ct)
+    public async Task UpdateUserRoleAsync(int currentAdminId, int userId, string roleRaw, CancellationToken ct)
     {
         if (!Enum.TryParse<UserRole>(roleRaw, true, out var role))
             throw new ArgumentException("Недопустимая роль.");
+        if (currentAdminId == userId && role != UserRole.Admin)
+            throw new ArgumentException("Нельзя понизить собственную роль администратора.");
         var user = await db.Users.SingleOrDefaultAsync(u => u.Id == userId, ct)
             ?? throw new KeyNotFoundException("Пользователь не найден.");
         user.Role = role;
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task DeleteUserAsync(int currentAdminId, int userId, CancellationToken ct)
+    {
+        if (currentAdminId == userId)
+            throw new ArgumentException("Нельзя удалить собственный аккаунт.");
+
+        var user = await db.Users.SingleOrDefaultAsync(u => u.Id == userId, ct)
+            ?? throw new KeyNotFoundException("Пользователь не найден.");
+
+        if (user.Role == UserRole.Admin && await db.Users.CountAsync(u => u.Role == UserRole.Admin, ct) <= 1)
+            throw new ArgumentException("Нельзя удалить последнего администратора.");
+
+        if (await db.Articles.AnyAsync(a => a.AuthorId == userId, ct))
+            throw new ArgumentException("У пользователя есть статьи в журнале — сначала удалите их.");
+
+        db.Users.Remove(user);
         await db.SaveChangesAsync(ct);
     }
 }

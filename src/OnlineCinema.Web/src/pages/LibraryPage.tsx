@@ -2,12 +2,13 @@ import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useInView } from 'react-intersection-observer';
-import { MagnifyingGlass, SignOut, Trash, UserCircle } from '@phosphor-icons/react';
+import { MagnifyingGlass, ShieldCheck, SignOut, Trash, UserCircle } from '@phosphor-icons/react';
 import { toast } from 'sonner';
 import { cinemaApi, extractErrorMessage } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { TitleCard } from '../components/TitleCard';
 import { ContinueWatchingCard } from '../components/ContinueWatchingCard';
+import { formatRuDate } from '../utils/date';
 import type { LibraryStatus } from '../types/cinema';
 
 const TABS: { id: string; label: string }[] = [
@@ -29,6 +30,12 @@ const STATUS_LABELS: { value: LibraryStatus; label: string }[] = [
   { value: 'Favorite', label: 'Избранное' },
 ];
 
+const ROLE_LABELS: Record<string, string> = {
+  Admin: 'Администратор',
+  Moderator: 'Модератор',
+  User: 'Зритель',
+};
+
 export function LibraryPage() {
   const { user, refreshUser, logout } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -41,7 +48,12 @@ export function LibraryPage() {
   const [q, setQ] = useState('');
   const [sort, setSort] = useState('updated');
 
-  const [displayNameDraft, setDisplayNameDraft] = useState(user?.displayName ?? '');
+  const [displayNameDraft, setDisplayNameDraft] = useState<string | null>(null);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+
+  const effectiveDisplayName = displayNameDraft ?? user?.displayName ?? '';
 
   const { ref: loadMoreRef, inView } = useInView({ rootMargin: '320px' });
 
@@ -68,10 +80,22 @@ export function LibraryPage() {
   }, [inView, tab, libQuery]);
 
   const profileMutation = useMutation({
-    mutationFn: () => cinemaApi.updateProfile(displayNameDraft),
+    mutationFn: () => cinemaApi.updateProfile(effectiveDisplayName.trim()),
     onSuccess: async () => {
       await refreshUser();
+      setDisplayNameDraft(null);
       toast.success('Имя профиля обновлено');
+    },
+    onError: (e) => toast.error(extractErrorMessage(e)),
+  });
+
+  const passwordMutation = useMutation({
+    mutationFn: () => cinemaApi.changePassword({ currentPassword, newPassword }),
+    onSuccess: (res) => {
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      toast.success(res.message || 'Пароль успешно обновлён');
     },
     onError: (e) => toast.error(extractErrorMessage(e)),
   });
@@ -243,51 +267,219 @@ export function LibraryPage() {
 
       {/* Main View */}
       {tab === 'profile' ? (
-        <div className="surface-card p-6 sm:p-8 max-w-2xl space-y-6">
-          <div className="flex items-start justify-between gap-4">
-            <div className="space-y-1">
-              <h2 className="font-editorial text-2xl font-semibold">{user.displayName}</h2>
-              <p className="text-sm text-[var(--ink-muted)]">
-                @{user.username} · {user.email} · Роль: {user.role}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={logout}
-              className="btn-press inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] px-3 py-1.5 text-xs font-medium text-[var(--ink-secondary)] hover:border-[var(--accent)] hover:text-[var(--accent)] cursor-pointer"
-            >
-              <SignOut size={14} />
-              Выйти
-            </button>
-          </div>
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Left Column: Identity + Library Summary */}
+          <div className="lg:col-span-5 space-y-5">
+            <div className="surface-card p-6 space-y-5">
+              <div className="flex items-start justify-between gap-4">
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <div className="h-12 w-12 shrink-0 rounded-full bg-[var(--ink-primary)] text-white flex items-center justify-center font-editorial text-xl font-semibold">
+                    {(user.displayName || user.username).slice(0, 1).toUpperCase()}
+                  </div>
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="font-editorial text-xl font-semibold truncate">{user.displayName}</h2>
+                      <span className="rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--accent-hover)]">
+                        {ROLE_LABELS[user.role] ?? user.role}
+                      </span>
+                    </div>
+                    <p className="text-xs text-[var(--ink-muted)] truncate">
+                      @{user.username} · {user.email}
+                    </p>
+                    {user.createdAt && (
+                      <p className="text-[11px] text-[var(--ink-muted)] tabular-nums">
+                        На платформе с {formatRuDate(user.createdAt)}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              </div>
 
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (displayNameDraft.trim()) profileMutation.mutate();
-            }}
-            className="space-y-3 border-t border-[var(--border-subtle)] pt-5"
-          >
-            <label className="block space-y-1.5 text-xs">
-              <span className="font-medium text-[var(--ink-secondary)]">Отображаемое имя</span>
-              <div className="flex flex-wrap gap-2">
-                <input
-                  type="text"
-                  required
-                  value={displayNameDraft}
-                  onChange={(e) => setDisplayNameDraft(e.target.value)}
-                  className="flex-1 min-w-[200px] rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-2 text-sm"
-                />
-                <button
-                  type="submit"
-                  disabled={profileMutation.isPending}
-                  className="btn-press rounded-xl bg-[var(--ink-primary)] px-4 py-2 text-sm font-medium text-white cursor-pointer"
+              <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--border-subtle)]">
+                {(user.role === 'Admin' || user.role === 'Moderator') && (
+                  <Link
+                    to="/admin"
+                    className="btn-press inline-flex items-center gap-1.5 rounded-xl bg-[var(--ink-primary)] px-3.5 py-2 text-xs font-medium text-white"
+                  >
+                    <ShieldCheck size={14} />
+                    Админ-панель
+                  </Link>
+                )}
+                <Link
+                  to="/tonight"
+                  className="btn-press rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-2 text-xs font-medium text-[var(--ink-secondary)] hover:border-[var(--border-strong)]"
                 >
-                  {profileMutation.isPending ? 'Сохраняем…' : 'Сохранить'}
+                  Кино на вечер
+                </Link>
+                <button
+                  type="button"
+                  onClick={logout}
+                  className="btn-press ml-auto inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] px-3 py-2 text-xs font-medium text-[var(--ink-secondary)] hover:border-[var(--accent)] hover:text-[var(--accent)] cursor-pointer"
+                >
+                  <SignOut size={14} />
+                  Выйти
                 </button>
               </div>
-            </label>
-          </form>
+            </div>
+
+            {stats && (
+              <div className="surface-card p-6 space-y-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="font-editorial text-lg font-semibold">Сводка медиатеки</h3>
+                  <span className="text-xs text-[var(--ink-muted)] tabular-nums">~{stats.estimatedHoursWatched} ч просмотра</span>
+                </div>
+                <div className="grid grid-cols-2 gap-2.5 text-xs tabular-nums">
+                  {[
+                    { tabId: 'Watching', label: 'Смотрю', value: stats.watchingCount },
+                    { tabId: 'Planned', label: 'В планах', value: stats.plannedCount },
+                    { tabId: 'Completed', label: 'Просмотрено', value: stats.completedCount },
+                    { tabId: 'Favorite', label: 'Избранное', value: stats.favoriteCount },
+                  ].map((s) => (
+                    <button
+                      key={s.tabId}
+                      type="button"
+                      onClick={() => selectTab(s.tabId)}
+                      className="flex items-center justify-between rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2.5 text-left hover:border-[var(--border-strong)] cursor-pointer"
+                    >
+                      <span className="text-[var(--ink-secondary)]">{s.label}</span>
+                      <span className="font-semibold text-[var(--ink-primary)]">{s.value}</span>
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => selectTab('Ratings')}
+                  className="w-full flex items-center justify-between rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-xs tabular-nums hover:border-[var(--border-strong)] cursor-pointer"
+                >
+                  <span className="text-[var(--ink-secondary)]">Мои оценки</span>
+                  <span className="font-semibold text-[var(--ink-primary)]">
+                    {stats.ratedCount}
+                    {stats.avgRating > 0 ? ` · средняя ${stats.avgRating.toFixed(1)}` : ''}
+                  </span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Right Column: Profile Settings & Password */}
+          <div className="lg:col-span-7 space-y-5">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (effectiveDisplayName.trim() && effectiveDisplayName.trim() !== user.displayName) {
+                  profileMutation.mutate();
+                }
+              }}
+              className="surface-card p-6 space-y-4"
+            >
+              <div>
+                <h3 className="font-editorial text-lg font-semibold">Настройки профиля</h3>
+                <p className="text-xs text-[var(--ink-muted)] mt-0.5">
+                  Отображаемое имя используется в комментариях, оценках и комнатах подбора.
+                </p>
+              </div>
+              <label className="block space-y-1.5 text-xs">
+                <span className="font-medium text-[var(--ink-secondary)]">Отображаемое имя</span>
+                <div className="flex flex-wrap gap-2">
+                  <input
+                    type="text"
+                    required
+                    value={effectiveDisplayName}
+                    onChange={(e) => setDisplayNameDraft(e.target.value)}
+                    className="flex-1 min-w-[200px] rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-2 text-sm"
+                  />
+                  <button
+                    type="submit"
+                    disabled={
+                      profileMutation.isPending ||
+                      !effectiveDisplayName.trim() ||
+                      effectiveDisplayName.trim() === user.displayName
+                    }
+                    className="btn-press rounded-xl bg-[var(--ink-primary)] px-4 py-2 text-xs sm:text-sm font-medium text-white disabled:opacity-45 cursor-pointer disabled:cursor-not-allowed"
+                  >
+                    {profileMutation.isPending ? 'Сохраняем…' : 'Сохранить'}
+                  </button>
+                </div>
+              </label>
+            </form>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (newPassword.length < 6) {
+                  toast.error('Новый пароль должен содержать не менее 6 символов.');
+                  return;
+                }
+                if (newPassword !== confirmPassword) {
+                  toast.error('Новые пароли не совпадают.');
+                  return;
+                }
+                passwordMutation.mutate();
+              }}
+              className="surface-card p-6 space-y-4"
+            >
+              <div>
+                <h3 className="font-editorial text-lg font-semibold">Безопасность и пароль</h3>
+                <p className="text-xs text-[var(--ink-muted)] mt-0.5">
+                  Смена пароля аккаунта (минимум 6 символов).
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                <label className="space-y-1">
+                  <span className="font-medium text-[var(--ink-secondary)]">Текущий пароль</span>
+                  <input
+                    type="password"
+                    required
+                    value={currentPassword}
+                    onChange={(e) => setCurrentPassword(e.target.value)}
+                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="font-medium text-[var(--ink-secondary)]">Новый пароль</span>
+                  <input
+                    type="password"
+                    required
+                    minLength={6}
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="font-medium text-[var(--ink-secondary)]">Повторите пароль</span>
+                  <input
+                    type="password"
+                    required
+                    minLength={6}
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
+                  />
+                </label>
+              </div>
+
+              {confirmPassword && newPassword !== confirmPassword && (
+                <p className="text-xs text-[var(--accent)]">Пароли не совпадают.</p>
+              )}
+
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  disabled={
+                    passwordMutation.isPending ||
+                    !currentPassword ||
+                    newPassword.length < 6 ||
+                    newPassword !== confirmPassword
+                  }
+                  className="btn-press rounded-xl bg-[var(--ink-primary)] px-4 py-2 text-xs sm:text-sm font-medium text-white disabled:opacity-45 cursor-pointer disabled:cursor-not-allowed"
+                >
+                  {passwordMutation.isPending ? 'Обновляем…' : 'Сменить пароль'}
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       ) : libQuery.isLoading ? (
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 animate-pulse">

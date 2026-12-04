@@ -31,7 +31,8 @@ public sealed record AuthUserDto(
     string Username,
     string Email,
     string DisplayName,
-    string Role);
+    string Role,
+    DateTimeOffset? CreatedAt = null);
 
 public sealed record AuthResponseDto(string Token, AuthUserDto User);
 

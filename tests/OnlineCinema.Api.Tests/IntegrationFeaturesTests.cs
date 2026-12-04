@@ -1,4 +1,6 @@
+using System.Security.Claims;
 using System.Text.Json.Nodes;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -260,5 +262,57 @@ public sealed class IntegrationFeaturesTests : IDisposable
         Assert.Contains("playbackEngagement", json);
         Assert.Contains("catalogHealth", json);
         Assert.Contains("topWatchedTitles", json);
+    }
+
+    [Fact]
+    public async Task ChangePassword_AndAdminUserManagement_WorkAndEnforceGuards()
+    {
+        var admin = new User { Username = "adm", Email = "adm@test.local", DisplayName = "Admin", PasswordHash = PasswordHasher.Hash("StrongPass123!"), Role = UserRole.Admin };
+        var viewer = new User { Username = "usr", Email = "usr@test.local", DisplayName = "Viewer", PasswordHash = PasswordHasher.Hash("OldPass123!"), Role = UserRole.User };
+        _db.Users.AddRange(admin, viewer);
+        await _db.SaveChangesAsync();
+
+        var cfg = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["JwtSettings:Secret"] = "SuperSecretKeyForTestingAtLeast32CharactersLong!",
+            ["JwtSettings:Issuer"] = "OnlineCinema",
+            ["JwtSettings:Audience"] = "OnlineCinemaUsers",
+            ["Storage:UploadsPath"] = "/tmp/oc-uploads-test"
+        }).Build();
+
+        var auth = new AuthController(_db, new JwtTokenService(cfg), NullLogger<AuthController>.Instance)
+        {
+            ControllerContext = new ControllerContext
+            {
+                HttpContext = new DefaultHttpContext
+                {
+                    User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, viewer.Id.ToString())], "test"))
+                }
+            }
+        };
+
+        var wrongPw = await auth.ChangePassword(new ChangePasswordRequest("WrongPass", "NewPass123!"), CancellationToken.None);
+        Assert.IsType<BadRequestObjectResult>(wrongPw);
+
+        var okPw = await auth.ChangePassword(new ChangePasswordRequest("OldPass123!", "NewPass123!"), CancellationToken.None);
+        Assert.IsType<OkObjectResult>(okPw);
+
+        var relogin = await auth.Login(new LoginRequest("usr", "NewPass123!"), CancellationToken.None);
+        Assert.IsType<OkObjectResult>(relogin.Result);
+
+        var kino = new FakeKinoApiClient();
+        var catalog = new CatalogService(_db, kino, NullLogger<CatalogService>.Instance);
+        var adminSvc = new AdminService(_db, catalog, kino, new LocalMediaService(cfg), null!, null!);
+
+        var usersJson = System.Text.Json.JsonSerializer.Serialize(await adminSvc.GetUsersAsync(CancellationToken.None));
+        Assert.Contains("libraryCount", usersJson);
+        Assert.Contains("ratingsCount", usersJson);
+        Assert.Contains("commentsCount", usersJson);
+
+        await Assert.ThrowsAsync<ArgumentException>(() => adminSvc.UpdateUserRoleAsync(admin.Id, admin.Id, "User", CancellationToken.None));
+        await Assert.ThrowsAsync<ArgumentException>(() => adminSvc.DeleteUserAsync(admin.Id, admin.Id, CancellationToken.None));
+
+        await adminSvc.DeleteUserAsync(admin.Id, viewer.Id, CancellationToken.None);
+        Assert.Null(await _db.Users.SingleOrDefaultAsync(u => u.Id == viewer.Id));
     }
 }

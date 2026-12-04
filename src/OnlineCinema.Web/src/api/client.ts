@@ -1,6 +1,8 @@
 import axios from 'axios';
 import type {
+  AdminCommentRow,
   AdminTitleRow,
+  AdminUserRow,
   ArticleDetail,
   ArticleSummary,
   AuthResponse,
@@ -90,6 +92,8 @@ export const cinemaApi = {
   me: () => api.get<AuthUser>('/auth/me').then((r) => r.data),
   updateProfile: (displayName: string) =>
     api.patch<AuthUser>('/auth/profile', { displayName }).then((r) => r.data),
+  changePassword: (payload: { currentPassword: string; newPassword: string }) =>
+    api.post<{ message: string }>('/auth/change-password', payload).then((r) => r.data),
 
   // Catalog
   getStatus: () =>
@@ -328,11 +332,12 @@ export const cinemaApi = {
   adminPeople: (q?: string) => api.get<{ id: number; nameRu: string; nameEn: string | null; birthDate: string | null; creditsCount: number }[]>('/admin/people', { params: { q } }).then((r) => r.data),
   adminCreatePerson: (payload: Record<string, unknown>) => api.post('/admin/people', payload).then((r) => r.data),
   adminDeletePerson: (id: number) => api.delete(`/admin/people/${id}`),
-  adminComments: () => api.get('/admin/comments').then((r) => r.data),
+  adminComments: () => api.get<AdminCommentRow[]>('/admin/comments').then((r) => r.data),
   adminSetCommentVisibility: (commentId: number, isHidden: boolean) =>
     api.patch(`/admin/comments/${commentId}/visibility`, { isHidden }),
   adminDeleteComment: (commentId: number) => api.delete(`/comments/${commentId}`),
-  adminUsers: () => api.get('/admin/users').then((r) => r.data),
+  adminUsers: () => api.get<AdminUserRow[]>('/admin/users').then((r) => r.data),
   adminUpdateUserRole: (userId: number, role: string) =>
     api.patch(`/admin/users/${userId}/role`, { role }),
+  adminDeleteUser: (userId: number) => api.delete(`/admin/users/${userId}`),
 };

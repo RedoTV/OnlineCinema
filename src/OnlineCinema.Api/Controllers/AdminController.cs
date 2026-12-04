@@ -274,7 +274,15 @@ public sealed class AdminController(AdminService admin, CatalogService catalog, 
     [Authorize(Roles = "Admin"), HttpPatch("users/{userId:int}/role")]
     public async Task<IActionResult> UpdateUserRole(int userId, [FromBody] UpdateUserRoleRequest req, CancellationToken ct)
     {
-        try { await admin.UpdateUserRoleAsync(userId, req.Role, ct); return NoContent(); }
+        try { await admin.UpdateUserRoleAsync(User.GetUserId() ?? 0, userId, req.Role, ct); return NoContent(); }
+        catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
+        catch (ArgumentException ex) { return BadRequest(new { message = ex.Message }); }
+    }
+
+    [Authorize(Roles = "Admin"), HttpDelete("users/{userId:int}")]
+    public async Task<IActionResult> DeleteUser(int userId, CancellationToken ct)
+    {
+        try { await admin.DeleteUserAsync(User.GetUserId() ?? 0, userId, ct); return NoContent(); }
         catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
         catch (ArgumentException ex) { return BadRequest(new { message = ex.Message }); }
     }

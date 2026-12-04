@@ -40,6 +40,7 @@ public sealed class HealthController(CinemaDbContext db) : ControllerBase
 public sealed record RegisterRequest(string Username, string Email, string Password, string? DisplayName);
 public sealed record LoginRequest(string Login, string Password);
 public sealed record UpdateProfileRequest(string DisplayName);
+public sealed record ChangePasswordRequest(string CurrentPassword, string NewPassword);
 public sealed record SetupAdminRequest(string Username, string Email, string Password, string? DisplayName);
 
 [ApiController, Route("api/auth")]
@@ -80,7 +81,7 @@ public sealed class AuthController(CinemaDbContext db, JwtTokenService jwt, ILog
         await CatalogSyncService.EnsureInitialArticlesAsync(db, logger, ct);
 
         var token = jwt.CreateToken(admin);
-        return Ok(new AuthResponseDto(token, new AuthUserDto(admin.Id, admin.Username, admin.Email, admin.DisplayName, admin.Role.ToString())));
+        return Ok(new AuthResponseDto(token, new AuthUserDto(admin.Id, admin.Username, admin.Email, admin.DisplayName, admin.Role.ToString(), admin.CreatedAt)));
     }
 
     [EnableRateLimiting("auth"), HttpPost("register")]
@@ -106,7 +107,7 @@ public sealed class AuthController(CinemaDbContext db, JwtTokenService jwt, ILog
         await db.SaveChangesAsync(ct);
 
         var token = jwt.CreateToken(user);
-        return Ok(new AuthResponseDto(token, new AuthUserDto(user.Id, user.Username, user.Email, user.DisplayName, user.Role.ToString())));
+        return Ok(new AuthResponseDto(token, new AuthUserDto(user.Id, user.Username, user.Email, user.DisplayName, user.Role.ToString(), user.CreatedAt)));
     }
 
     [EnableRateLimiting("auth"), HttpPost("login")]
@@ -118,7 +119,7 @@ public sealed class AuthController(CinemaDbContext db, JwtTokenService jwt, ILog
             return Unauthorized(new { message = "Неверный логин или пароль." });
 
         var token = jwt.CreateToken(user);
-        return Ok(new AuthResponseDto(token, new AuthUserDto(user.Id, user.Username, user.Email, user.DisplayName, user.Role.ToString())));
+        return Ok(new AuthResponseDto(token, new AuthUserDto(user.Id, user.Username, user.Email, user.DisplayName, user.Role.ToString(), user.CreatedAt)));
     }
 
     [Authorize, HttpGet("me")]
@@ -128,7 +129,7 @@ public sealed class AuthController(CinemaDbContext db, JwtTokenService jwt, ILog
         if (!userId.HasValue) return Unauthorized();
         var user = await db.Users.AsNoTracking().SingleOrDefaultAsync(u => u.Id == userId.Value, ct);
         if (user is null) return Unauthorized();
-        return Ok(new AuthUserDto(user.Id, user.Username, user.Email, user.DisplayName, user.Role.ToString()));
+        return Ok(new AuthUserDto(user.Id, user.Username, user.Email, user.DisplayName, user.Role.ToString(), user.CreatedAt));
     }
 
     [Authorize, HttpPatch("profile")]
@@ -144,6 +145,26 @@ public sealed class AuthController(CinemaDbContext db, JwtTokenService jwt, ILog
 
         user.DisplayName = req.DisplayName.Trim();
         await db.SaveChangesAsync(ct);
-        return Ok(new AuthUserDto(user.Id, user.Username, user.Email, user.DisplayName, user.Role.ToString()));
+        return Ok(new AuthUserDto(user.Id, user.Username, user.Email, user.DisplayName, user.Role.ToString(), user.CreatedAt));
+    }
+
+    [Authorize, HttpPost("change-password")]
+    public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordRequest req, CancellationToken ct)
+    {
+        var userId = User.GetUserId();
+        if (!userId.HasValue) return Unauthorized();
+
+        var user = await db.Users.SingleOrDefaultAsync(u => u.Id == userId.Value, ct);
+        if (user is null) return Unauthorized();
+
+        if (string.IsNullOrEmpty(req.CurrentPassword) || !PasswordHasher.Verify(req.CurrentPassword, user.PasswordHash))
+            return BadRequest(new { message = "Текущий пароль указан неверно." });
+
+        if (string.IsNullOrWhiteSpace(req.NewPassword) || req.NewPassword.Length < 6)
+            return BadRequest(new { message = "Новый пароль должен содержать не менее 6 символов." });
+
+        user.PasswordHash = PasswordHasher.Hash(req.NewPassword);
+        await db.SaveChangesAsync(ct);
+        return Ok(new { message = "Пароль успешно обновлён." });
     }
 }

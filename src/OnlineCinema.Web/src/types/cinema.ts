@@ -8,6 +8,32 @@ export interface AuthUser {
   email: string;
   displayName: string;
   role: UserRole;
+  createdAt?: string | null;
+}
+
+export interface AdminCommentRow {
+  id: number;
+  titleId: number;
+  titleRu: string;
+  username: string;
+  displayName: string;
+  body: string;
+  isSpoiler: boolean;
+  isHidden: boolean;
+  likesCount: number;
+  createdAt: string;
+}
+
+export interface AdminUserRow {
+  id: number;
+  username: string;
+  email: string;
+  displayName: string;
+  role: UserRole;
+  createdAt: string;
+  libraryCount: number;
+  ratingsCount: number;
+  commentsCount: number;
 }
 
 export interface AuthResponse {

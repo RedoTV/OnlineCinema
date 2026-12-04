@@ -6,49 +6,27 @@ import {
   CaretLeft,
   CaretRight,
   DownloadSimple,
-  Eye,
-  EyeSlash,
   MagnifyingGlass,
-  PencilSimple,
   Trash,
 } from '@phosphor-icons/react';
 import { toast } from 'sonner';
 import { cinemaApi, extractErrorMessage } from '../api/client';
 import { useAuth } from '../context/AuthContext';
-import { RichEditor } from '../components/RichEditor';
 import { PosterImage } from '../components/PosterImage';
 import { AdminTitleStudio } from '../components/admin/AdminTitleStudio';
 import { AdminAnalyticsDashboard } from '../components/admin/AdminAnalyticsDashboard';
+import { AdminArticlesPanel } from '../components/admin/AdminArticlesPanel';
+import { AdminDirectoriesPanel } from '../components/admin/AdminDirectoriesPanel';
+import { AdminModerationPanel } from '../components/admin/AdminModerationPanel';
 import {
   detailToFormState,
   EMPTY_TITLE_FORM,
   type TitleFormState,
 } from '../components/admin/adminTitleForm';
-import { MediaDropzone } from '../components/admin/MediaDropzone';
-import { formatRuDate } from '../utils/date';
 import type { AdminTitleRow, TitleDetail, TitleSummary } from '../types/cinema';
 
 type AdminTab = 'sync' | 'manual' | 'analytics' | 'articles' | 'directories' | 'moderation';
 const VALID_ADMIN_TABS = new Set<AdminTab>(['sync', 'manual', 'analytics', 'articles', 'directories', 'moderation']);
-
-interface AdminCommentRow {
-  id: number;
-  titleId: number;
-  titleRu: string;
-  username: string;
-  displayName: string;
-  body: string;
-  isHidden: boolean;
-  createdAt: string;
-}
-
-interface AdminUserRow {
-  id: number;
-  username: string;
-  email: string;
-  displayName: string;
-  role: string;
-}
 
 interface SyncStatusDto {
   totalTitles: number;
@@ -99,23 +77,6 @@ export function AdminPage() {
   const [form, setForm] = useState<TitleFormState>(EMPTY_TITLE_FORM);
   const [selectedTitleDetail, setSelectedTitleDetail] = useState<TitleDetail | null>(null);
 
-  // Articles CRUD
-  const [articleId, setArticleId] = useState<number | null>(null);
-  const [artTitle, setArtTitle] = useState('');
-  const [artSummary, setArtSummary] = useState('');
-  const [artCategory, setArtCategory] = useState('editorial');
-  const [artCoverUrl, setArtCoverUrl] = useState<string | null>(null);
-  const [artCoverProgress, setArtCoverProgress] = useState<number | null>(null);
-  const [artHtml, setArtHtml] = useState('<p>Текст редакционного материала…</p>');
-  const [artPublished, setArtPublished] = useState(true);
-  const [artLinkedIds, setArtLinkedIds] = useState<number[]>([]);
-  const [artTitleSearch, setArtTitleSearch] = useState('');
-
-  // Directories
-  const [newGenre, setNewGenre] = useState('');
-  const [newPersonName, setNewPersonName] = useState('');
-  const [newPersonEn, setNewPersonEn] = useState('');
-
   const isStaff = user?.role === 'Admin' || user?.role === 'Moderator';
 
   const dashQuery = useQuery({
@@ -142,42 +103,6 @@ export function AdminPage() {
         pageSize: 15,
       }),
     enabled: isStaff && tab === 'manual',
-  });
-
-  const artLinkSearchQuery = useQuery({
-    queryKey: ['admin-art-link-titles', artTitleSearch.trim()],
-    queryFn: () => cinemaApi.adminSearchTitles({ q: artTitleSearch.trim() || undefined, page: 1, pageSize: 20 }),
-    enabled: isStaff && tab === 'articles',
-  });
-
-  const articlesQuery = useQuery({
-    queryKey: ['admin-articles'],
-    queryFn: () => cinemaApi.getArticles({ page: 1, pageSize: 50 }),
-    enabled: isStaff && tab === 'articles',
-  });
-
-  const genresQuery = useQuery({
-    queryKey: ['admin-genres'],
-    queryFn: () => cinemaApi.adminGenres(),
-    enabled: isStaff && tab === 'directories',
-  });
-
-  const peopleQuery = useQuery({
-    queryKey: ['admin-people'],
-    queryFn: () => cinemaApi.adminPeople(),
-    enabled: isStaff && tab === 'directories',
-  });
-
-  const commentsQuery = useQuery<AdminCommentRow[]>({
-    queryKey: ['admin-comments'],
-    queryFn: () => cinemaApi.adminComments(),
-    enabled: isStaff && tab === 'moderation',
-  });
-
-  const usersQuery = useQuery<AdminUserRow[]>({
-    queryKey: ['admin-users'],
-    queryFn: () => cinemaApi.adminUsers(),
-    enabled: user?.role === 'Admin' && tab === 'moderation',
   });
 
   const cursorSyncMutation = useMutation({
@@ -212,29 +137,6 @@ export function AdminPage() {
       toast.success(`Импортировано из ${batchSlug}: ${res.importedCount} из ${res.requested}`);
       void queryClient.invalidateQueries({ queryKey: ['admin-dashboard'] });
       void queryClient.invalidateQueries({ queryKey: ['admin-local-titles'] });
-    },
-    onError: (e) => toast.error(extractErrorMessage(e)),
-  });
-
-  const saveArticleMutation = useMutation({
-    mutationFn: async () => {
-      const payload = {
-        title: artTitle,
-        summary: artSummary,
-        contentHtml: artHtml,
-        category: artCategory,
-        coverUrl: null,
-        isPublished: artPublished,
-        linkedTitleIds: artLinkedIds,
-      };
-      return articleId ? cinemaApi.adminUpdateArticle(articleId, payload) : cinemaApi.adminCreateArticle(payload);
-    },
-    onSuccess: (saved) => {
-      toast.success(articleId ? 'Статья обновлена' : 'Статья опубликована');
-      setArticleId(saved.id);
-      setArtCoverUrl(saved.coverUrl);
-      void queryClient.invalidateQueries({ queryKey: ['admin-articles'] });
-      void queryClient.invalidateQueries({ queryKey: ['admin-dashboard'] });
     },
     onError: (e) => toast.error(extractErrorMessage(e)),
   });
@@ -463,14 +365,15 @@ export function AdminPage() {
           <div className="surface-card p-5 space-y-4">
             <h2 className="font-editorial text-xl font-semibold">Точечный поиск и импорт</h2>
             <form onSubmit={searchKino} className="flex gap-3">
-              <label className="flex flex-1 items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-2">
+              <label className="flex flex-1 items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-2 focus-within:border-[var(--accent)]">
                 <MagnifyingGlass size={16} className="text-[var(--ink-muted)]" />
                 <input
                   type="text"
                   value={kinoQuery}
                   onChange={(e) => setKinoQuery(e.target.value)}
                   placeholder="Найти фильм или сериал в Kino API…"
-                  className="w-full bg-transparent text-sm focus:outline-none"
+                  aria-label="Найти фильм или сериал в Kino API"
+                  className="w-full bg-transparent text-sm rounded px-1 focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
                 />
               </label>
               <button
@@ -542,7 +445,7 @@ export function AdminPage() {
             </div>
 
             <div className="space-y-2">
-              <label className="flex items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2">
+              <label className="flex items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 focus-within:border-[var(--accent)]">
                 <MagnifyingGlass size={15} className="text-[var(--ink-muted)]" />
                 <input
                   type="text"
@@ -552,7 +455,8 @@ export function AdminPage() {
                     setAdminPage(1);
                   }}
                   placeholder="Поиск по названию или #ID…"
-                  className="w-full bg-transparent text-xs focus:outline-none"
+                  aria-label="Поиск по названию или ID"
+                  className="w-full bg-transparent text-xs rounded px-1 focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
                 />
               </label>
 
@@ -596,8 +500,9 @@ export function AdminPage() {
               </div>
             </div>
 
-            <div className="divide-y divide-[var(--border-subtle)] max-h-[620px] overflow-y-auto">
-              {(adminTitlesQuery.data?.items ?? []).map((t: AdminTitleRow) => (
+            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/45 overflow-hidden">
+              <div className="admin-scroll divide-y divide-[var(--border-subtle)] max-h-[620px] overflow-y-auto p-1.5">
+                {(adminTitlesQuery.data?.items ?? []).map((t: AdminTitleRow) => (
                 <div
                   key={t.id}
                   className={`flex items-center justify-between gap-3 py-2.5 px-2 rounded-lg text-xs ${
@@ -658,7 +563,8 @@ export function AdminPage() {
                     )}
                   </div>
                 </div>
-              ))}
+                ))}
+              </div>
             </div>
 
             {adminTitlesQuery.data && (
@@ -690,386 +596,13 @@ export function AdminPage() {
       {tab === 'analytics' && <AdminAnalyticsDashboard />}
 
       {/* TAB 3: ARTICLES (TIPTAP) */}
-      {tab === 'articles' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          <div className="lg:col-span-7 surface-card p-6 space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="font-editorial text-xl font-semibold">
-                {articleId ? `Редактор статьи #${articleId}` : 'Новая статья журнала'}
-              </h2>
-              {articleId && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setArticleId(null);
-                    setArtTitle('');
-                    setArtSummary('');
-                    setArtCoverUrl(null);
-                    setArtHtml('<p></p>');
-                    setArtLinkedIds([]);
-                  }}
-                  className="text-xs font-medium text-[var(--accent)] hover:underline cursor-pointer"
-                >
-                  Создать новую
-                </button>
-              )}
-            </div>
-
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                saveArticleMutation.mutate();
-              }}
-              className="space-y-4 text-xs"
-            >
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <label className="sm:col-span-2 space-y-1">
-                  <span className="font-medium text-[var(--ink-secondary)]">Заголовок *</span>
-                  <input
-                    type="text"
-                    required
-                    value={artTitle}
-                    onChange={(e) => setArtTitle(e.target.value)}
-                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
-                  />
-                </label>
-                <label className="space-y-1">
-                  <span className="font-medium text-[var(--ink-secondary)]">Рубрика</span>
-                  <select
-                    value={artCategory}
-                    onChange={(e) => setArtCategory(e.target.value)}
-                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
-                  >
-                    <option value="editorial">Редакция</option>
-                    <option value="news">Новости</option>
-                    <option value="review">Рецензии</option>
-                    <option value="selection">Гиды и подборки</option>
-                  </select>
-                </label>
-              </div>
-
-              <label className="block space-y-1">
-                <span className="font-medium text-[var(--ink-secondary)]">Лид / краткое описание</span>
-                <input
-                  type="text"
-                  value={artSummary}
-                  onChange={(e) => setArtSummary(e.target.value)}
-                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
-                />
-              </label>
-
-              <div className="space-y-1">
-                <span className="font-medium text-[var(--ink-secondary)] block">Текст материала</span>
-                <RichEditor value={artHtml} onChange={setArtHtml} />
-              </div>
-
-              <div className="space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-medium text-[var(--ink-secondary)]">Привязанные фильмы/сериалы</span>
-                  <input
-                    type="text"
-                    value={artTitleSearch}
-                    onChange={(e) => setArtTitleSearch(e.target.value)}
-                    placeholder="Найти фильм для привязки…"
-                    className="w-56 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1 text-xs"
-                  />
-                </div>
-                <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto p-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
-                  {(artLinkSearchQuery.data?.items ?? []).map((t: AdminTitleRow) => {
-                    const active = artLinkedIds.includes(t.id);
-                    return (
-                      <button
-                        key={t.id}
-                        type="button"
-                        onClick={() =>
-                          setArtLinkedIds((prev) =>
-                            active ? prev.filter((id) => id !== t.id) : [...prev, t.id],
-                          )
-                        }
-                        className={`rounded-md px-2 py-0.5 text-[11px] border cursor-pointer ${
-                          active
-                            ? 'bg-[var(--ink-primary)] text-white border-[var(--ink-primary)]'
-                            : 'bg-[var(--bg-surface)] text-[var(--ink-secondary)] border-[var(--border-subtle)]'
-                        }`}
-                      >
-                        {t.titleRu}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <label className="inline-flex items-center gap-2 cursor-pointer">
-                  <input type="checkbox" checked={artPublished} onChange={(e) => setArtPublished(e.target.checked)} />
-                  Опубликована
-                </label>
-
-                <button
-                  type="submit"
-                  disabled={saveArticleMutation.isPending}
-                  className="btn-press rounded-xl bg-[var(--accent)] px-5 py-2 text-sm font-medium text-white cursor-pointer"
-                >
-                  {articleId ? 'Сохранить статью' : 'Опубликовать'}
-                </button>
-              </div>
-
-              {articleId && (
-                <MediaDropzone
-                  mode="image"
-                  aspectClass="aspect-video w-20"
-                  label="Обложка статьи"
-                  hint="JPG, PNG, WebP или AVIF — перетащите файл для загрузки"
-                  previewUrl={artCoverUrl}
-                  progress={artCoverProgress}
-                  onFileSelected={async (file) => {
-                    setArtCoverProgress(0);
-                    try {
-                      const res = await cinemaApi.adminUploadArticleCover(articleId, file, setArtCoverProgress);
-                      setArtCoverUrl(res.coverUrl);
-                      toast.success('Обложка загружена');
-                      void queryClient.invalidateQueries({ queryKey: ['admin-articles'] });
-                    } catch (err) {
-                      toast.error(extractErrorMessage(err));
-                    } finally {
-                      setArtCoverProgress(null);
-                    }
-                  }}
-                />
-              )}
-            </form>
-          </div>
-
-          <div className="lg:col-span-5 surface-card p-5 space-y-4">
-            <h2 className="font-editorial text-xl font-semibold">Опубликованные статьи</h2>
-            <div className="divide-y divide-[var(--border-subtle)]">
-              {(articlesQuery.data?.items ?? []).map((a) => (
-                <div key={a.id} className="py-3 flex items-center justify-between gap-3 text-xs">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="h-11 w-16 shrink-0 overflow-hidden rounded-lg bg-[var(--bg-subtle)]">
-                      <PosterImage src={a.coverUrl} alt={a.title} title={a.title} kind="article" />
-                    </div>
-                    <div className="min-w-0">
-                      <Link to={`/news/${a.slug}`} className="font-medium truncate block hover:text-[var(--accent)]">
-                        {a.title}
-                      </Link>
-                      <div className="text-[var(--ink-muted)]">{a.category} · {formatRuDate(a.publishedAt)}</div>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        const d = await cinemaApi.getArticle(a.slug);
-                        setArticleId(d.id);
-                        setArtTitle(d.title);
-                        setArtSummary(d.summary);
-                        setArtCategory(d.category);
-                        setArtCoverUrl(d.coverUrl);
-                        setArtHtml(d.contentHtml);
-                        setArtPublished(d.isPublished);
-                        setArtLinkedIds(d.linkedTitles.map((x) => x.localId!).filter(Boolean));
-                      }}
-                      className="rounded-lg border border-[var(--border-subtle)] p-1.5 cursor-pointer"
-                    >
-                      <PencilSimple size={14} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        await cinemaApi.adminDeleteArticle(a.id);
-                        toast('Статья удалена');
-                        void queryClient.invalidateQueries({ queryKey: ['admin-articles'] });
-                      }}
-                      className="rounded-lg border border-[var(--border-subtle)] p-1.5 text-[var(--accent)] cursor-pointer"
-                    >
-                      <Trash size={14} />
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
+      {tab === 'articles' && <AdminArticlesPanel />}
 
       {/* TAB 4: DIRECTORIES */}
-      {tab === 'directories' && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <div className="surface-card p-5 space-y-4">
-            <h2 className="font-editorial text-xl font-semibold">Справочник жанров</h2>
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault();
-                if (!newGenre.trim()) return;
-                try {
-                  await cinemaApi.adminCreateGenre(newGenre);
-                  setNewGenre('');
-                  toast.success('Жанр добавлен');
-                  void queryClient.invalidateQueries({ queryKey: ['admin-genres'] });
-                } catch (err) {
-                  toast.error(extractErrorMessage(err));
-                }
-              }}
-              className="flex gap-2"
-            >
-              <input
-                type="text"
-                value={newGenre}
-                onChange={(e) => setNewGenre(e.target.value)}
-                placeholder="Новый жанр…"
-                className="flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-1.5 text-sm"
-              />
-              <button type="submit" className="btn-press rounded-xl bg-[var(--ink-primary)] px-4 py-1.5 text-xs font-medium text-white cursor-pointer">
-                Добавить
-              </button>
-            </form>
-            <div className="divide-y divide-[var(--border-subtle)] max-h-96 overflow-y-auto">
-              {(genresQuery.data ?? []).map((g) => (
-                <div key={g.id} className="flex items-center justify-between py-2 text-xs">
-                  <span>{g.name} <span className="text-[var(--ink-muted)] tabular-nums">({g.titlesCount})</span></span>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await cinemaApi.adminDeleteGenre(g.id);
-                      void queryClient.invalidateQueries({ queryKey: ['admin-genres'] });
-                    }}
-                    className="text-[var(--ink-muted)] hover:text-[var(--accent)] cursor-pointer"
-                  >
-                    <Trash size={14} />
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="surface-card p-5 space-y-4">
-            <h2 className="font-editorial text-xl font-semibold">Справочник персон</h2>
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault();
-                if (!newPersonName.trim()) return;
-                await cinemaApi.adminCreatePerson({ nameRu: newPersonName, nameEn: newPersonEn || null });
-                setNewPersonName('');
-                setNewPersonEn('');
-                toast.success('Персона добавлена');
-                void queryClient.invalidateQueries({ queryKey: ['admin-people'] });
-              }}
-              className="flex flex-wrap gap-2"
-            >
-              <input
-                type="text"
-                value={newPersonName}
-                onChange={(e) => setNewPersonName(e.target.value)}
-                placeholder="Имя (RU)…"
-                className="flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-1.5 text-sm"
-              />
-              <input
-                type="text"
-                value={newPersonEn}
-                onChange={(e) => setNewPersonEn(e.target.value)}
-                placeholder="Имя (EN)"
-                className="flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-1.5 text-sm"
-              />
-              <button type="submit" className="btn-press rounded-xl bg-[var(--ink-primary)] px-4 py-1.5 text-xs font-medium text-white cursor-pointer">
-                Добавить
-              </button>
-            </form>
-            <div className="divide-y divide-[var(--border-subtle)] max-h-96 overflow-y-auto">
-              {(peopleQuery.data ?? []).map((p) => (
-                <div key={p.id} className="flex items-center justify-between py-2 text-xs">
-                  <Link to={`/person/${p.id}`} className="hover:text-[var(--accent)]">
-                    {p.nameRu} {p.nameEn ? <span className="text-[var(--ink-muted)]">({p.nameEn})</span> : null}
-                  </Link>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await cinemaApi.adminDeletePerson(p.id);
-                      void queryClient.invalidateQueries({ queryKey: ['admin-people'] });
-                    }}
-                    className="text-[var(--ink-muted)] hover:text-[var(--accent)] cursor-pointer"
-                  >
-                    <Trash size={14} />
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
+      {tab === 'directories' && <AdminDirectoriesPanel />}
 
       {/* TAB 5: MODERATION */}
-      {tab === 'moderation' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          <div className="lg:col-span-7 surface-card p-5 space-y-4">
-            <h2 className="font-editorial text-xl font-semibold">Модерация комментариев</h2>
-            <div className="divide-y divide-[var(--border-subtle)]">
-              {(commentsQuery.data ?? []).map((c) => (
-                <div key={c.id} className="py-3 space-y-1.5 text-xs">
-                  <div className="flex items-center justify-between">
-                    <span className="font-medium">
-                      {c.displayName} → <Link to={`/title/${c.titleId}`} className="text-[var(--accent)]">{c.titleRu}</Link>
-                    </span>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await cinemaApi.adminSetCommentVisibility(c.id, !c.isHidden);
-                          void queryClient.invalidateQueries({ queryKey: ['admin-comments'] });
-                        }}
-                        className="inline-flex items-center gap-1 rounded border border-[var(--border-subtle)] px-2 py-1 cursor-pointer"
-                      >
-                        {c.isHidden ? <Eye size={13} /> : <EyeSlash size={13} />}
-                        {c.isHidden ? 'Показать' : 'Скрыть'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await cinemaApi.adminDeleteComment(c.id);
-                          void queryClient.invalidateQueries({ queryKey: ['admin-comments'] });
-                        }}
-                        className="rounded border border-[var(--border-subtle)] p-1 text-[var(--accent)] cursor-pointer"
-                      >
-                        <Trash size={13} />
-                      </button>
-                    </div>
-                  </div>
-                  <p className="text-[var(--ink-secondary)]">{c.body}</p>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {user?.role === 'Admin' && (
-            <div className="lg:col-span-5 surface-card p-5 space-y-4">
-              <h2 className="font-editorial text-xl font-semibold">Пользователи и роли</h2>
-              <div className="divide-y divide-[var(--border-subtle)]">
-                {(usersQuery.data ?? []).map((u) => (
-                  <div key={u.id} className="flex items-center justify-between gap-3 py-2.5 text-xs">
-                    <div className="min-w-0">
-                      <div className="font-medium truncate">{u.displayName}</div>
-                      <div className="text-[var(--ink-muted)] truncate">{u.email}</div>
-                    </div>
-                    <select
-                      value={u.role}
-                      onChange={async (e) => {
-                        await cinemaApi.adminUpdateUserRole(u.id, e.target.value);
-                        toast.success('Роль обновлена');
-                        void queryClient.invalidateQueries({ queryKey: ['admin-users'] });
-                      }}
-                      className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-xs"
-                    >
-                      <option value="User">User</option>
-                      <option value="Moderator">Moderator</option>
-                      <option value="Admin">Admin</option>
-                    </select>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-      )}
+      {tab === 'moderation' && <AdminModerationPanel />}
     </div>
   );
 }
