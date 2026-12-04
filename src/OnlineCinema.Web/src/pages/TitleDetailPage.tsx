@@ -23,6 +23,11 @@ import { VideoPlayer } from '../components/VideoPlayer';
 import { TitleCard } from '../components/TitleCard';
 import { PosterImage } from '../components/PosterImage';
 import { formatRuDate, formatTimecode } from '../utils/date';
+import {
+  formatActiveStreamTitle,
+  formatOnlineLabel,
+  isNonGenericEpisodeName,
+} from '../utils/playbackLabels';
 import type { CommentItem, LibraryStatus, OnlineChoice, OnlineMenu, TitleDetail } from '../types/cinema';
 
 interface OnlineLevel {
@@ -708,18 +713,18 @@ function TitleDetailContent({
           <div className="flex flex-wrap items-center gap-6 py-3 border-y border-[var(--border-subtle)] tabular-nums">
             {title.kinopoiskRating && (
               <div>
-                <div className="text-[11px] uppercase tracking-wider text-[var(--ink-muted)]">Кинопоиск</div>
+                <div className="text-xs font-medium text-[var(--ink-muted)]">Кинопоиск</div>
                 <div className="text-xl font-semibold text-[var(--rating-kp)]">{title.kinopoiskRating.toFixed(1)}</div>
               </div>
             )}
             {title.imdbRating && (
               <div>
-                <div className="text-[11px] uppercase tracking-wider text-[var(--ink-muted)]">IMDb</div>
+                <div className="text-xs font-medium text-[var(--ink-muted)]">IMDb</div>
                 <div className="text-xl font-semibold text-[var(--ink-primary)]">{title.imdbRating.toFixed(1)}</div>
               </div>
             )}
             <div>
-              <div className="text-[11px] uppercase tracking-wider text-[var(--ink-muted)]">Наша оценка</div>
+              <div className="text-xs font-medium text-[var(--ink-muted)]">Наша оценка</div>
               <div className="text-xl font-semibold text-[var(--ink-primary)]">
                 {title.localRatingCount > 0 ? (
                   <>
@@ -864,7 +869,7 @@ function TitleDetailContent({
         <div className="surface-card p-4 sm:p-6 space-y-4">
           {playerMode === 'local' &&
             (localVideoSrc ? (
-              <div className="space-y-2">
+              <div className="space-y-4">
                 {effectiveInitialTime >= 3 && (
                   <div className="text-xs text-[var(--ink-muted)] tabular-nums">
                     Продолжение с <span className="font-semibold text-[var(--ink-primary)]">{formatTimecode(effectiveInitialTime)}</span>
@@ -880,6 +885,70 @@ function TitleDetailContent({
                   onNextEpisode={hasNextEp ? handleNextEpisode : null}
                   onProgress={handleProgress}
                 />
+
+                {title.kind === 'series' && title.seasons.length > 0 && (
+                  <div className="space-y-3 pt-2 border-t border-[var(--border-subtle)]">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-medium text-[var(--ink-muted)]">Сезон:</span>
+                      {title.seasons.length === 1 ? (
+                        <span className="text-xs font-semibold text-[var(--ink-primary)] tabular-nums">
+                          Сезон {title.seasons[0].seasonNumber}
+                        </span>
+                      ) : (
+                        title.seasons.map((s) => (
+                          <button
+                            key={s.id}
+                            type="button"
+                            onClick={() => {
+                              setResumeContext((prev) => ({ ...prev, consumed: true }));
+                              setSelectedSeasonNum(s.seasonNumber);
+                              setSelectedEpisodeId(s.episodes[0]?.id ?? null);
+                            }}
+                            className={`btn-press rounded-lg border px-3 py-1.5 text-xs font-medium cursor-pointer tabular-nums ${
+                              activeSeason?.id === s.id
+                                ? 'bg-[var(--ink-primary)] text-white border-[var(--ink-primary)]'
+                                : 'bg-[var(--bg-canvas)] text-[var(--ink-secondary)] border-[var(--border-subtle)] hover:border-[var(--border-strong)]'
+                            }`}
+                          >
+                            Сезон {s.seasonNumber}
+                          </button>
+                        ))
+                      )}
+                    </div>
+
+                    {activeSeason && activeSeason.episodes.length > 0 && (
+                      <div className="space-y-2">
+                        <span className="text-xs font-medium text-[var(--ink-muted)] block">Серия</span>
+                        <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-2 max-h-52 overflow-y-auto pr-1">
+                          {activeSeason.episodes.map((ep) => {
+                            const selected = activeEpisode?.id === ep.id;
+                            const hasNamedTitle = isNonGenericEpisodeName(ep.name);
+                            const label = hasNamedTitle ? `${ep.episodeNumber}. ${ep.name}` : `${ep.episodeNumber} серия`;
+                            return (
+                              <button
+                                key={ep.id}
+                                type="button"
+                                onClick={() => {
+                                  setResumeContext((prev) => ({ ...prev, consumed: true }));
+                                  setSelectedSeasonNum(activeSeason.seasonNumber);
+                                  setSelectedEpisodeId(ep.id);
+                                }}
+                                title={ep.name}
+                                className={`btn-press truncate rounded-lg border px-3 py-1.5 text-xs font-medium cursor-pointer tabular-nums ${
+                                  selected
+                                    ? 'bg-[var(--accent)] text-white border-[var(--accent)]'
+                                    : 'bg-[var(--bg-canvas)] text-[var(--ink-secondary)] border-[var(--border-subtle)] hover:border-[var(--border-strong)]'
+                                }`}
+                              >
+                                {label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             ) : (
               <div className="py-10 text-center text-sm text-[var(--ink-secondary)] space-y-2">
@@ -967,7 +1036,9 @@ function TitleDetailContent({
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="text-xs font-medium text-[var(--ink-muted)] tabular-nums">
                       Воспроизводится:{' '}
-                      <span className="text-[var(--ink-primary)] font-semibold">{activeStream.label}</span>
+                      <span className="text-[var(--ink-primary)] font-semibold">
+                        {formatActiveStreamTitle(activeStream, title.kind, title.seasons)}
+                      </span>
                       {effectiveInitialTime >= 3 && (
                         <span className="ml-2 text-[var(--accent)]">· с {formatTimecode(effectiveInitialTime)}</span>
                       )}
@@ -1005,7 +1076,7 @@ function TitleDetailContent({
                   <VideoPlayer
                     src={activeStream.src}
                     isHls={activeStream.isHls}
-                    title={activeStream.label}
+                    title={formatActiveStreamTitle(activeStream, title.kind, title.seasons)}
                     poster={title.backdropUrl ?? title.posterUrl}
                     initialTimeSeconds={effectiveInitialTime}
                     skipMarkers={skipMarkersQuery.data}
@@ -1015,14 +1086,12 @@ function TitleDetailContent({
                 </div>
               )}
 
-              {/* Persistent Voices & Multi-Level Season / Episode Selectors */}
-              {(onlineVoices.length > 0 || onlineLevels.length > 0) && (
-                <div className="space-y-4 pt-2 border-t border-[var(--border-subtle)]">
-                  {onlineVoices.length > 0 && (
+              {/* Unified Single Voice, Season & Episode Selector */}
+              {(onlineVoices.length > 1 || onlineLevels.length > 0) && (
+                <div className="space-y-4 pt-3 border-t border-[var(--border-subtle)]">
+                  {onlineVoices.length > 1 && (
                     <div className="space-y-2">
-                      <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
-                        Озвучка
-                      </div>
+                      <div className="text-xs font-medium text-[var(--ink-muted)]">Озвучка</div>
                       <div className="flex flex-wrap gap-1.5">
                         {onlineVoices.map((v, idx) => (
                           <button
@@ -1042,32 +1111,53 @@ function TitleDetailContent({
                     </div>
                   )}
 
-                  {onlineLevels.map((level, lvlIdx) => (
-                    <div key={`${level.kind}-${lvlIdx}`} className="space-y-2">
-                      <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
-                        {level.label}
+                  {onlineLevels.map((level, lvlIdx) => {
+                    const isSingleSeason = level.kind === 'season' && level.items.length === 1;
+                    if (isSingleSeason) {
+                      return (
+                        <div key={`${level.kind}-${lvlIdx}`} className="text-xs text-[var(--ink-muted)] tabular-nums">
+                          {level.label}:{' '}
+                          <span className="font-semibold text-[var(--ink-primary)]">
+                            {formatOnlineLabel(level.items[0], level.kind, title.titleRu, title.seasons)}
+                          </span>
+                        </div>
+                      );
+                    }
+
+                    const isSeriesEpisodes = title.kind === 'series' && level.items.some((i) => i.playable);
+                    return (
+                      <div key={`${level.kind}-${lvlIdx}`} className="space-y-2">
+                        <div className="text-xs font-medium text-[var(--ink-muted)]">{level.label}</div>
+                        <div
+                          className={
+                            isSeriesEpisodes
+                              ? 'grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-2 max-h-52 overflow-y-auto pr-1'
+                              : 'flex flex-wrap gap-1.5 max-h-44 overflow-y-auto pr-1'
+                          }
+                        >
+                          {level.items.map((ch, idx) => {
+                            const selected = level.selectedCursor === ch.cursor;
+                            const label = formatOnlineLabel(ch, level.kind, title.titleRu, title.seasons);
+                            return (
+                              <button
+                                key={`${ch.name}-${idx}`}
+                                type="button"
+                                onClick={() => void selectOnlineChoice(lvlIdx, ch)}
+                                title={label}
+                                className={`btn-press truncate rounded-lg border px-3 py-1.5 text-xs font-medium cursor-pointer tabular-nums ${
+                                  selected
+                                    ? 'bg-[var(--accent)] text-white border-[var(--accent)]'
+                                    : 'bg-[var(--bg-canvas)] text-[var(--ink-secondary)] border-[var(--border-subtle)] hover:border-[var(--border-strong)]'
+                                }`}
+                              >
+                                {label}
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
-                      <div className="flex flex-wrap gap-1.5 max-h-44 overflow-y-auto pr-1">
-                        {level.items.map((ch, idx) => {
-                          const selected = level.selectedCursor === ch.cursor;
-                          return (
-                            <button
-                              key={`${ch.name}-${idx}`}
-                              type="button"
-                              onClick={() => void selectOnlineChoice(lvlIdx, ch)}
-                              className={`btn-press rounded-lg border px-3 py-1.5 text-xs font-medium cursor-pointer tabular-nums ${
-                                selected
-                                  ? 'bg-[var(--accent)] text-white border-[var(--accent)]'
-                                  : 'bg-[var(--bg-canvas)] text-[var(--ink-secondary)] border-[var(--border-subtle)] hover:border-[var(--border-strong)]'
-                              }`}
-                            >
-                              {ch.name}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -1075,83 +1165,109 @@ function TitleDetailContent({
         </div>
       </section>
 
-      {/* Series Seasons & Episodes */}
-      {title.kind === 'series' && title.seasons.length > 0 && (
-        canPlayGuideEpisodes || onlineLoading ? (
-          <section className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="font-editorial text-2xl font-semibold">Сезоны и эпизоды</h2>
-              <div className="flex flex-wrap gap-1.5">
-                {title.seasons.map((s) => (
-                  <button
-                    key={s.id}
-                    type="button"
-                    onClick={() => {
-                      setSelectedSeasonNum(s.seasonNumber);
-                      setSelectedEpisodeId(s.episodes[0]?.id ?? null);
-                    }}
-                    className={`btn-press rounded-lg px-3 py-1.5 text-xs font-medium border cursor-pointer tabular-nums ${
-                      activeSeason?.id === s.id
-                        ? 'bg-[var(--ink-primary)] text-white border-[var(--ink-primary)]'
-                        : 'bg-[var(--bg-surface)] text-[var(--ink-secondary)] border-[var(--border-subtle)]'
-                    }`}
-                  >
-                    Сезон {s.seasonNumber}
-                  </button>
-                ))}
-              </div>
-            </div>
+      {/* Series Reference Accordion (only when rich metadata exists, or collapsed non-interactive guide when unplayable) */}
+      {title.kind === 'series' &&
+        title.seasons.length > 0 &&
+        (() => {
+          const hasRichMetadata = title.seasons.some((s) =>
+            s.episodes.some((e) => Boolean(e.overview?.trim() || e.stillUrl || isNonGenericEpisodeName(e.name))),
+          );
 
-            {activeSeason && (
-              <div className="surface-card divide-y divide-[var(--border-subtle)]">
-                {seasonEpisodeList}
-              </div>
-            )}
-          </section>
-        ) : (
-          <details className="surface-card p-5 group">
-            <summary className="flex items-center justify-between gap-3 cursor-pointer list-none select-none">
-              <div>
-                <h2 className="font-editorial text-xl font-semibold">
-                  Справочник серий ({totalEpisodesCount})
-                </h2>
-                <p className="text-xs text-[var(--ink-muted)] mt-0.5">
-                  Метаданные из базы каталога — воспроизводимые видеопотоки сейчас недоступны.
-                </p>
-              </div>
-              <CaretDown size={18} className="text-[var(--ink-muted)] transition-transform group-open:rotate-180" />
-            </summary>
+          if (canPlayGuideEpisodes) {
+            if (!hasRichMetadata) return null;
+            return (
+              <details className="surface-card p-5 group">
+                <summary className="flex items-center justify-between gap-3 cursor-pointer list-none select-none">
+                  <div>
+                    <h2 className="font-editorial text-xl font-semibold">
+                      Описания и кадры серий ({totalEpisodesCount})
+                    </h2>
+                    <p className="text-xs text-[var(--ink-muted)] mt-0.5">
+                      Раскройте при необходимости — выбор серии доступен прямо под плеером.
+                    </p>
+                  </div>
+                  <CaretDown size={18} className="text-[var(--ink-muted)] transition-transform group-open:rotate-180" />
+                </summary>
 
-            <div className="mt-4 space-y-4">
-              <div className="flex flex-wrap gap-1.5">
-                {title.seasons.map((s) => (
-                  <button
-                    key={s.id}
-                    type="button"
-                    onClick={() => {
-                      setSelectedSeasonNum(s.seasonNumber);
-                      setSelectedEpisodeId(s.episodes[0]?.id ?? null);
-                    }}
-                    className={`btn-press rounded-lg px-3 py-1.5 text-xs font-medium border cursor-pointer tabular-nums ${
-                      activeSeason?.id === s.id
-                        ? 'bg-[var(--ink-primary)] text-white border-[var(--ink-primary)]'
-                        : 'bg-[var(--bg-canvas)] text-[var(--ink-secondary)] border-[var(--border-subtle)]'
-                    }`}
-                  >
-                    Сезон {s.seasonNumber}
-                  </button>
-                ))}
-              </div>
+                <div className="mt-4 space-y-4">
+                  {title.seasons.length > 1 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {title.seasons.map((s) => (
+                        <button
+                          key={s.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedSeasonNum(s.seasonNumber);
+                            setSelectedEpisodeId(s.episodes[0]?.id ?? null);
+                          }}
+                          className={`btn-press rounded-lg px-3 py-1.5 text-xs font-medium border cursor-pointer tabular-nums ${
+                            activeSeason?.id === s.id
+                              ? 'bg-[var(--ink-primary)] text-white border-[var(--ink-primary)]'
+                              : 'bg-[var(--bg-canvas)] text-[var(--ink-secondary)] border-[var(--border-subtle)]'
+                          }`}
+                        >
+                          Сезон {s.seasonNumber}
+                        </button>
+                      ))}
+                    </div>
+                  )}
 
-              {activeSeason && (
-                <div className="rounded-xl border border-[var(--border-subtle)] divide-y divide-[var(--border-subtle)]">
-                  {seasonEpisodeList}
+                  {activeSeason && (
+                    <div className="rounded-xl border border-[var(--border-subtle)] divide-y divide-[var(--border-subtle)]">
+                      {seasonEpisodeList}
+                    </div>
+                  )}
                 </div>
-              )}
-            </div>
-          </details>
-        )
-      )}
+              </details>
+            );
+          }
+
+          if (onlineLoading) return null;
+
+          return (
+            <details className="surface-card p-5 group">
+              <summary className="flex items-center justify-between gap-3 cursor-pointer list-none select-none">
+                <div>
+                  <h2 className="font-editorial text-xl font-semibold">
+                    Справочник серий ({totalEpisodesCount})
+                  </h2>
+                  <p className="text-xs text-[var(--ink-muted)] mt-0.5">
+                    Метаданные из базы каталога — воспроизводимые видеопотоки сейчас недоступны.
+                  </p>
+                </div>
+                <CaretDown size={18} className="text-[var(--ink-muted)] transition-transform group-open:rotate-180" />
+              </summary>
+
+              <div className="mt-4 space-y-4">
+                <div className="flex flex-wrap gap-1.5">
+                  {title.seasons.map((s) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedSeasonNum(s.seasonNumber);
+                        setSelectedEpisodeId(s.episodes[0]?.id ?? null);
+                      }}
+                      className={`btn-press rounded-lg px-3 py-1.5 text-xs font-medium border cursor-pointer tabular-nums ${
+                        activeSeason?.id === s.id
+                          ? 'bg-[var(--ink-primary)] text-white border-[var(--ink-primary)]'
+                          : 'bg-[var(--bg-canvas)] text-[var(--ink-secondary)] border-[var(--border-subtle)]'
+                      }`}
+                    >
+                      Сезон {s.seasonNumber}
+                    </button>
+                  ))}
+                </div>
+
+                {activeSeason && (
+                  <div className="rounded-xl border border-[var(--border-subtle)] divide-y divide-[var(--border-subtle)]">
+                    {seasonEpisodeList}
+                  </div>
+                )}
+              </div>
+            </details>
+          );
+        })()}
 
       {/* Cast & Crew */}
       {title.credits.length > 0 && (
@@ -1219,7 +1335,8 @@ function TitleDetailContent({
               value={commentBody}
               onChange={(e) => setCommentBody(e.target.value)}
               placeholder="Поделитесь впечатлениями о фильме или сериале…"
-              className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none focus:border-[var(--border-strong)]"
+              aria-label="Текст отзыва"
+              className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--border-strong)]"
             />
             <div className="flex flex-wrap items-center justify-between gap-3">
               <label className="inline-flex items-center gap-2 text-xs text-[var(--ink-secondary)] cursor-pointer">

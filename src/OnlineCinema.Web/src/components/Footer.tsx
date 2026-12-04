@@ -1,21 +1,122 @@
 import { Link } from 'react-router-dom';
+import { ArrowUpRight, FilmStrip } from '@phosphor-icons/react';
+import { useAuth } from '../context/AuthContext';
 
 export function Footer() {
+  const { user } = useAuth();
+  const isStaff = user?.role === 'Admin' || user?.role === 'Moderator';
+
   return (
     <footer className="mt-20 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)]">
-      <div className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-8 text-xs text-[var(--ink-muted)] sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
-        <div className="flex items-center gap-3">
-          <span className="font-editorial text-sm font-semibold text-[var(--ink-primary)]">Кинотека</span>
-          <span>·</span>
-          <span>Гибридный каталог фильмов, сериалов и аниме</span>
+      <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8 space-y-8">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8 text-xs">
+          {/* Col 1: Brand */}
+          <div className="space-y-3">
+            <Link to="/" className="inline-flex items-center gap-2 text-[var(--ink-primary)]">
+              <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[var(--accent)] text-white">
+                <FilmStrip size={15} weight="bold" />
+              </span>
+              <span className="font-editorial text-lg font-semibold tracking-tight">Кинотека</span>
+            </Link>
+            <p className="text-[var(--ink-secondary)] leading-relaxed max-w-xs">
+              Авторский онлайн-кинотеатр с гибридным каталогом фильмов, сериалов и аниме. ASP.NET Core 10, React 19 и PostgreSQL 17.
+            </p>
+          </div>
+
+          {/* Col 2: Viewer sections */}
+          <div className="space-y-2.5">
+            <div className="text-xs font-semibold text-[var(--ink-primary)]">Разделы</div>
+            <ul className="space-y-1.5 text-[var(--ink-secondary)]">
+              <li><Link to="/" className="hover:text-[var(--ink-primary)]">Главная</Link></li>
+              <li><Link to="/catalog" className="hover:text-[var(--ink-primary)]">Каталог кино и сериалов</Link></li>
+              <li><Link to="/collections" className="hover:text-[var(--ink-primary)]">Подборки и календарь</Link></li>
+              <li><Link to="/tonight" className="hover:text-[var(--ink-primary)]">Кино на вечер</Link></li>
+              <li><Link to="/news" className="hover:text-[var(--ink-primary)]">Журнал Кинотеки</Link></li>
+            </ul>
+          </div>
+
+          {/* Col 3: Personal & Admin */}
+          <div className="space-y-2.5">
+            <div className="text-xs font-semibold text-[var(--ink-primary)]">Личное и управление</div>
+            <ul className="space-y-1.5 text-[var(--ink-secondary)]">
+              <li><Link to="/library" className="hover:text-[var(--ink-primary)]">Моя медиатека</Link></li>
+              <li><Link to="/library?tab=profile" className="hover:text-[var(--ink-primary)]">Настройки профиля</Link></li>
+              {!user && (
+                <>
+                  <li><Link to="/login" className="hover:text-[var(--ink-primary)]">Вход в аккаунт</Link></li>
+                  <li><Link to="/register" className="hover:text-[var(--ink-primary)]">Регистрация</Link></li>
+                </>
+              )}
+              {isStaff && (
+                <>
+                  <li><Link to="/admin" className="text-[var(--accent)] font-medium hover:underline">Админ-панель</Link></li>
+                  <li><Link to="/admin?tab=analytics" className="text-[var(--accent)] font-medium hover:underline">Аналитика каталога</Link></li>
+                </>
+              )}
+            </ul>
+          </div>
+
+          {/* Col 4: API & Developers */}
+          <div className="space-y-2.5">
+            <div className="text-xs font-semibold text-[var(--ink-primary)]">API и разработчикам</div>
+            <ul className="space-y-1.5 text-[var(--ink-secondary)]">
+              <li>
+                <a
+                  href="/scalar/v1"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 hover:text-[var(--ink-primary)]"
+                >
+                  Интерактивная документация (Scalar) <ArrowUpRight size={11} />
+                </a>
+              </li>
+              <li>
+                <a
+                  href="/openapi/v1.json"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 hover:text-[var(--ink-primary)]"
+                >
+                  Спецификация OpenAPI (JSON) <ArrowUpRight size={11} />
+                </a>
+              </li>
+              <li>
+                <a
+                  href="/api/catalog/status"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 hover:text-[var(--ink-primary)]"
+                >
+                  Статус каталога (/api/catalog/status) <ArrowUpRight size={11} />
+                </a>
+              </li>
+              <li>
+                <a
+                  href="/health/ready"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 hover:text-[var(--ink-primary)]"
+                >
+                  Состояние сервиса (/health/ready) <ArrowUpRight size={11} />
+                </a>
+              </li>
+              <li>
+                <a
+                  href="https://kinoapi.lampac.dev/docs"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 hover:text-[var(--ink-primary)]"
+                >
+                  Документация Kino API <ArrowUpRight size={11} />
+                </a>
+              </li>
+            </ul>
+          </div>
         </div>
-        <div className="flex flex-wrap items-center gap-5">
-          <Link to="/catalog" className="hover:text-[var(--ink-primary)]">Каталог</Link>
-          <Link to="/collections" className="hover:text-[var(--ink-primary)]">Подборки</Link>
-          <Link to="/news" className="hover:text-[var(--ink-primary)]">Журнал</Link>
-          <Link to="/tonight" className="hover:text-[var(--ink-primary)]">Кино на вечер</Link>
-          <Link to="/library" className="hover:text-[var(--ink-primary)]">Медиатека</Link>
-          <Link to="/analytics" className="hover:text-[var(--ink-primary)]">Аналитика</Link>
+
+        <div className="border-t border-[var(--border-subtle)] pt-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-[11px] text-[var(--ink-muted)]">
+          <span>Кинотека · Все маршруты и API доступны для дипломного обзора и тестирования</span>
+          <span className="tabular-nums">v3.9 · .NET 10 / PostgreSQL 17 / React 19</span>
         </div>
       </div>
     </footer>

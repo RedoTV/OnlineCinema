@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
+import { Link, useSearchParams } from 'react-router-dom';
+import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useInView } from 'react-intersection-observer';
-import { MagnifyingGlass, Trash } from '@phosphor-icons/react';
+import { MagnifyingGlass, SignOut, Trash, UserCircle } from '@phosphor-icons/react';
 import { toast } from 'sonner';
-import { cinemaApi } from '../api/client';
+import { cinemaApi, extractErrorMessage } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { TitleCard } from '../components/TitleCard';
 import { ContinueWatchingCard } from '../components/ContinueWatchingCard';
@@ -17,7 +17,10 @@ const TABS: { id: string; label: string }[] = [
   { id: 'Completed', label: 'Просмотрено' },
   { id: 'Favorite', label: 'Избранное' },
   { id: 'Ratings', label: 'Мои оценки' },
+  { id: 'profile', label: 'Профиль' },
 ];
+
+const VALID_TABS = new Set(TABS.map((t) => t.id));
 
 const STATUS_LABELS: { value: LibraryStatus; label: string }[] = [
   { value: 'Watching', label: 'Смотрю' },
@@ -27,22 +30,27 @@ const STATUS_LABELS: { value: LibraryStatus; label: string }[] = [
 ];
 
 export function LibraryPage() {
-  const { user } = useAuth();
+  const { user, refreshUser, logout } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
   const queryClient = useQueryClient();
 
-  const [tab, setTab] = useState<string>('');
+  const rawTab = searchParams.get('tab') ?? '';
+  const tab = VALID_TABS.has(rawTab) ? rawTab : '';
+
   const [kind, setKind] = useState<string>('');
   const [q, setQ] = useState('');
   const [sort, setSort] = useState('updated');
 
+  const [displayNameDraft, setDisplayNameDraft] = useState(user?.displayName ?? '');
+
   const { ref: loadMoreRef, inView } = useInView({ rootMargin: '320px' });
 
   const libQuery = useInfiniteQuery({
-    queryKey: ['user-library-full', tab, kind, q, sort],
+    queryKey: ['user-library-full', tab === 'profile' ? '' : tab, kind, q, sort],
     initialPageParam: 1,
     queryFn: ({ pageParam }) =>
       cinemaApi.getLibrary({
-        status: tab && tab !== 'Ratings' ? tab : undefined,
+        status: tab && tab !== 'Ratings' && tab !== 'profile' ? tab : undefined,
         kind: kind || undefined,
         q: q.trim() || undefined,
         sort,
@@ -54,10 +62,19 @@ export function LibraryPage() {
   });
 
   useEffect(() => {
-    if (inView && libQuery.hasNextPage && !libQuery.isFetchingNextPage) {
+    if (inView && tab !== 'profile' && tab !== 'Ratings' && libQuery.hasNextPage && !libQuery.isFetchingNextPage) {
       void libQuery.fetchNextPage();
     }
-  }, [inView, libQuery]);
+  }, [inView, tab, libQuery]);
+
+  const profileMutation = useMutation({
+    mutationFn: () => cinemaApi.updateProfile(displayNameDraft),
+    onSuccess: async () => {
+      await refreshUser();
+      toast.success('Имя профиля обновлено');
+    },
+    onError: (e) => toast.error(extractErrorMessage(e)),
+  });
 
   if (!user) {
     return (
@@ -71,6 +88,13 @@ export function LibraryPage() {
         </Link>
       </div>
     );
+  }
+
+  function selectTab(nextTab: string) {
+    const next = new URLSearchParams(searchParams);
+    if (nextTab) next.set('tab', nextTab);
+    else next.delete('tab');
+    setSearchParams(next, { replace: true });
   }
 
   const firstPage = libQuery.data?.pages[0];
@@ -92,54 +116,55 @@ export function LibraryPage() {
   }
 
   return (
-    <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 pt-8 pb-16 space-y-10">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-        <div>
+    <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 pt-8 pb-16 space-y-8">
+      {/* Compact Header with Inline Metrics */}
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-6">
+        <div className="space-y-2">
           <h1 className="font-editorial text-3xl sm:text-4xl font-semibold">Моя медиатека</h1>
-          <p className="mt-1 text-sm text-[var(--ink-secondary)]">
-            Ваша коллекция фильмов, сериалов, оценок и незавершённых просмотров.
-          </p>
+          {stats ? (
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--ink-secondary)] tabular-nums">
+              <span>В списках: <strong className="text-[var(--ink-primary)]">{stats.totalItems}</strong></span>
+              <span>·</span>
+              <span>Просмотрено: <strong className="text-[var(--ink-primary)]">{stats.completedCount}</strong></span>
+              <span>·</span>
+              <span>
+                Оценок: <strong className="text-[var(--ink-primary)]">{stats.ratedCount}</strong>
+                {stats.avgRating > 0 ? ` (ср. ${stats.avgRating.toFixed(1)})` : ''}
+              </span>
+              <span>·</span>
+              <span>Время: <strong className="text-[var(--ink-primary)]">~{stats.estimatedHoursWatched} ч</strong></span>
+            </div>
+          ) : (
+            <p className="text-sm text-[var(--ink-secondary)]">
+              Продолжение просмотра, ваши списки, оценки и настройки аккаунта.
+            </p>
+          )}
         </div>
-        <Link
-          to="/catalog"
-          className="btn-press self-start rounded-xl bg-[var(--accent)] px-4 py-2 text-sm font-medium text-white hover:bg-[var(--accent-hover)]"
-        >
-          Пополнить из каталога
-        </Link>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => selectTab(tab === 'profile' ? '' : 'profile')}
+            className={`btn-press inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-medium cursor-pointer ${
+              tab === 'profile'
+                ? 'bg-[var(--ink-primary)] text-white border-[var(--ink-primary)]'
+                : 'bg-[var(--bg-surface)] text-[var(--ink-primary)] border-[var(--border-subtle)] hover:border-[var(--border-strong)]'
+            }`}
+          >
+            <UserCircle size={15} />
+            {user.displayName}
+          </button>
+          <Link
+            to="/catalog"
+            className="btn-press rounded-xl bg-[var(--accent)] px-4 py-2 text-xs font-medium text-white hover:bg-[var(--accent-hover)]"
+          >
+            Пополнить из каталога
+          </Link>
+        </div>
       </div>
 
-      {/* Stats */}
-      {stats && (
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 tabular-nums">
-          <div className="surface-card p-4">
-            <div className="text-[11px] uppercase tracking-wider text-[var(--ink-muted)]">В коллекции</div>
-            <div className="text-2xl font-semibold mt-1">{stats.totalItems}</div>
-            <div className="text-xs text-[var(--ink-secondary)] mt-0.5">
-              Смотрю: {stats.watchingCount} · В планах: {stats.plannedCount}
-            </div>
-          </div>
-          <div className="surface-card p-4">
-            <div className="text-[11px] uppercase tracking-wider text-[var(--ink-muted)]">Просмотрено</div>
-            <div className="text-2xl font-semibold mt-1">{stats.completedCount}</div>
-            <div className="text-xs text-[var(--ink-secondary)] mt-0.5">Избранного: {stats.favoriteCount}</div>
-          </div>
-          <div className="surface-card p-4">
-            <div className="text-[11px] uppercase tracking-wider text-[var(--ink-muted)]">Оценки</div>
-            <div className="text-2xl font-semibold mt-1">{stats.ratedCount}</div>
-            <div className="text-xs text-[var(--ink-secondary)] mt-0.5">
-              Средняя: {stats.avgRating > 0 ? stats.avgRating.toFixed(1) : '—'}
-            </div>
-          </div>
-          <div className="surface-card p-4">
-            <div className="text-[11px] uppercase tracking-wider text-[var(--ink-muted)]">Время просмотра</div>
-            <div className="text-2xl font-semibold mt-1">{stats.estimatedHoursWatched} ч</div>
-            <div className="text-xs text-[var(--ink-secondary)] mt-0.5">По завершённым тайтлам</div>
-          </div>
-        </div>
-      )}
-
-      {/* Continue Watching */}
-      {continueWatching.length > 0 && (
+      {/* Continue Watching — Primary Returning User Action */}
+      {continueWatching.length > 0 && tab !== 'profile' && (
         <section className="space-y-3">
           <h2 className="font-editorial text-2xl font-semibold">Продолжить просмотр</h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -159,18 +184,18 @@ export function LibraryPage() {
         </section>
       )}
 
-      {/* Tabs + Controls */}
+      {/* Unified Tabs + Filter Bar */}
       <div className="space-y-4">
         <div className="flex flex-wrap gap-2">
           {TABS.map((t) => (
             <button
               key={t.id || 'all'}
               type="button"
-              onClick={() => setTab(t.id)}
-              className={`btn-press rounded-xl px-4 py-2 text-sm font-medium border cursor-pointer ${
+              onClick={() => selectTab(t.id)}
+              className={`btn-press rounded-xl px-3.5 py-2 text-xs sm:text-sm font-medium border cursor-pointer ${
                 tab === t.id
                   ? 'bg-[var(--ink-primary)] text-white border-[var(--ink-primary)]'
-                  : 'bg-[var(--bg-surface)] text-[var(--ink-secondary)] border-[var(--border-subtle)]'
+                  : 'bg-[var(--bg-surface)] text-[var(--ink-secondary)] border-[var(--border-subtle)] hover:border-[var(--border-strong)]'
               }`}
             >
               {t.label}
@@ -178,21 +203,23 @@ export function LibraryPage() {
           ))}
         </div>
 
-        {tab !== 'Ratings' && (
+        {tab !== 'Ratings' && tab !== 'profile' && (
           <div className="surface-card p-3.5 flex flex-wrap items-center gap-3">
-            <label className="flex flex-1 min-w-[200px] items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-1.5">
-              <MagnifyingGlass size={16} className="text-[var(--ink-muted)]" />
+            <label className="flex flex-1 min-w-[200px] items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-1.5 focus-within:border-[var(--accent)]">
+              <MagnifyingGlass size={16} className="text-[var(--ink-muted)] shrink-0" />
               <input
                 type="text"
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
-                placeholder="Поиск в моей библиотеке…"
-                className="w-full bg-transparent text-sm focus:outline-none"
+                placeholder="Поиск в моей медиатеке…"
+                aria-label="Поиск в моей медиатеке"
+                className="w-full bg-transparent text-sm"
               />
             </label>
             <select
               value={kind}
               onChange={(e) => setKind(e.target.value)}
+              aria-label="Тип"
               className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-1.5 text-sm"
             >
               <option value="">Фильмы и сериалы</option>
@@ -202,6 +229,7 @@ export function LibraryPage() {
             <select
               value={sort}
               onChange={(e) => setSort(e.target.value)}
+              aria-label="Сортировка"
               className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-1.5 text-sm"
             >
               <option value="updated">По дате обновления</option>
@@ -213,8 +241,55 @@ export function LibraryPage() {
         )}
       </div>
 
-      {/* Grid */}
-      {libQuery.isLoading ? (
+      {/* Main View */}
+      {tab === 'profile' ? (
+        <div className="surface-card p-6 sm:p-8 max-w-2xl space-y-6">
+          <div className="flex items-start justify-between gap-4">
+            <div className="space-y-1">
+              <h2 className="font-editorial text-2xl font-semibold">{user.displayName}</h2>
+              <p className="text-sm text-[var(--ink-muted)]">
+                @{user.username} · {user.email} · Роль: {user.role}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={logout}
+              className="btn-press inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] px-3 py-1.5 text-xs font-medium text-[var(--ink-secondary)] hover:border-[var(--accent)] hover:text-[var(--accent)] cursor-pointer"
+            >
+              <SignOut size={14} />
+              Выйти
+            </button>
+          </div>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (displayNameDraft.trim()) profileMutation.mutate();
+            }}
+            className="space-y-3 border-t border-[var(--border-subtle)] pt-5"
+          >
+            <label className="block space-y-1.5 text-xs">
+              <span className="font-medium text-[var(--ink-secondary)]">Отображаемое имя</span>
+              <div className="flex flex-wrap gap-2">
+                <input
+                  type="text"
+                  required
+                  value={displayNameDraft}
+                  onChange={(e) => setDisplayNameDraft(e.target.value)}
+                  className="flex-1 min-w-[200px] rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-2 text-sm"
+                />
+                <button
+                  type="submit"
+                  disabled={profileMutation.isPending}
+                  className="btn-press rounded-xl bg-[var(--ink-primary)] px-4 py-2 text-sm font-medium text-white cursor-pointer"
+                >
+                  {profileMutation.isPending ? 'Сохраняем…' : 'Сохранить'}
+                </button>
+              </div>
+            </label>
+          </form>
+        </div>
+      ) : libQuery.isLoading ? (
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 animate-pulse">
           {Array.from({ length: 10 }).map((_, i) => (
             <div key={i} className="aspect-[2/3] rounded-xl bg-[var(--bg-subtle)]" />
@@ -239,9 +314,9 @@ export function LibraryPage() {
         )
       ) : items.length === 0 ? (
         <div className="surface-card p-10 text-center space-y-3">
-          <p className="text-sm text-[var(--ink-secondary)]">В выбранной категории пока пусто.</p>
-          <Link to="/catalog" className="inline-block text-sm font-medium text-[var(--accent)] hover:underline">
-            Открыть каталог
+          <p className="text-sm text-[var(--ink-secondary)]">В выбранном списке пока пусто — откройте любой фильм или сериал и добавьте его кнопкой «В библиотеку».</p>
+          <Link to="/catalog" className="btn-press inline-block rounded-xl bg-[var(--ink-primary)] px-4 py-2 text-xs font-medium text-white">
+            Перейти в каталог
           </Link>
         </div>
       ) : (

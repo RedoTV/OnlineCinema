@@ -20,12 +20,79 @@ public sealed class AnalyticsService(CinemaDbContext db)
         var commentsCount = await db.Comments.CountAsync(c => !c.IsHidden, ct);
         var totalViews = await db.Titles.SumAsync(t => (long)t.ViewCount, ct);
 
-        var periodViewsByTitle = await db.TitleViewEvents
+        var timelineDays = days > 0 ? Math.Min(days, 90) : 30;
+        var timelineStart = DateTimeOffset.UtcNow.Date.AddDays(-(timelineDays - 1));
+        var allViewEvents = await db.TitleViewEvents
             .AsNoTracking()
+            .Select(e => new { e.TitleId, e.UserId, e.ViewedAt })
+            .ToListAsync(ct);
+
+        var periodEvents = allViewEvents
             .Where(e => e.ViewedAt >= cutoff)
+            .ToList();
+
+        var periodViewsByTitle = periodEvents
             .GroupBy(e => e.TitleId)
-            .Select(g => new { TitleId = g.Key, Views = g.Count() })
-            .ToDictionaryAsync(x => x.TitleId, x => x.Views, ct);
+            .ToDictionary(g => g.Key, g => g.Count());
+
+        var eventsByDay = periodEvents
+            .Where(e => e.ViewedAt.UtcDateTime.Date >= timelineStart)
+            .GroupBy(e => e.ViewedAt.UtcDateTime.Date)
+            .ToDictionary(
+                g => g.Key,
+                g => new
+                {
+                    Views = g.Count(),
+                    UniqueUsers = g.Where(x => x.UserId.HasValue).Select(x => x.UserId!.Value).Distinct().Count()
+                });
+
+        var viewsTimeline = Enumerable.Range(0, timelineDays)
+            .Select(offset =>
+            {
+                var day = timelineStart.AddDays(offset);
+                var has = eventsByDay.TryGetValue(day, out var stat);
+                return new
+                {
+                    date = day.ToString("yyyy-MM-dd"),
+                    views = has ? stat!.Views : 0,
+                    uniqueUsers = has ? stat!.UniqueUsers : 0
+                };
+            })
+            .ToList();
+
+        var activeProgressRows = await db.PlaybackProgresses
+            .AsNoTracking()
+            .Where(p => p.PositionSeconds > 0)
+            .Select(p => new { p.UserId, p.TitleId, p.PositionSeconds })
+            .ToListAsync(ct);
+
+        var progressByTitle = activeProgressRows
+            .GroupBy(p => p.TitleId)
+            .ToDictionary(g => g.Key, g => g.Count());
+
+        var libraryCountsRaw = await db.UserLibraryEntries
+            .AsNoTracking()
+            .GroupBy(e => e.Status)
+            .Select(g => new { Status = g.Key, Count = g.Count() })
+            .ToListAsync(ct);
+
+        var libraryMap = libraryCountsRaw.ToDictionary(x => x.Status, x => x.Count);
+        var playbackEngagement = new
+        {
+            activeWatchers = activeProgressRows.Select(p => p.UserId).Distinct().Count(),
+            activeSessions = activeProgressRows.Count,
+            totalWatchedMinutes = activeProgressRows.Sum(p => p.PositionSeconds) / 60,
+            libraryStatusBreakdown = new[]
+            {
+                new { status = "Watching", label = "Смотрю", count = libraryMap.GetValueOrDefault(LibraryStatus.Watching) },
+                new { status = "Planned", label = "В планах", count = libraryMap.GetValueOrDefault(LibraryStatus.Planned) },
+                new { status = "Completed", label = "Просмотрено", count = libraryMap.GetValueOrDefault(LibraryStatus.Completed) },
+                new { status = "Favorite", label = "Избранное", count = libraryMap.GetValueOrDefault(LibraryStatus.Favorite) }
+            }
+        };
+
+        var articlesCount = await db.Articles.CountAsync(ct);
+        var activeRoomsCount = await db.SelectionRooms.CountAsync(ct);
 
         var titles = await db.Titles
             .AsNoTracking()
@@ -78,10 +145,39 @@ public sealed class AnalyticsService(CinemaDbContext db)
             .OrderByDescending(x => x.trendScore)
             .ToList();
 
-        var recentRatings = await db.UserRatings
+        var catalogHealth = new
+        {
+            publishedCount = titles.Count(t => t.IsPublished),
+            draftCount = titles.Count(t => !t.IsPublished),
+            withLocalVideoCount = titles.Count(t => !string.IsNullOrWhiteSpace(t.CustomHlsPlaylistPath) || !string.IsNullOrWhiteSpace(t.CustomVideoPath)),
+            withKinopoiskIdCount = titles.Count(t => t.KinopoiskId.HasValue),
+            articlesCount,
+            activeRoomsCount
+        };
+
+        var topWatchedTitles = catalogRows
+            .OrderByDescending(x => x.totalViews)
+            .ThenByDescending(x => x.trendScore)
+            .Take(6)
+            .Select(x => new
+            {
+                x.id,
+                x.titleRu,
+                x.kind,
+                x.releaseYear,
+                x.posterUrl,
+                x.kinopoiskRating,
+                x.totalViews,
+                x.periodViews,
+                activeSessions = progressByTitle.GetValueOrDefault(x.id)
+            })
+            .ToList();
+
+        var recentRatings = (await db.UserRatings
             .AsNoTracking()
             .Include(r => r.User)
             .Include(r => r.Title)
+            .ToListAsync(ct))
             .OrderByDescending(r => r.UpdatedAt)
             .Take(8)
             .Select(r => new
@@ -93,13 +189,14 @@ public sealed class AnalyticsService(CinemaDbContext db)
                 detail = $"Оценка {r.Score}/10",
                 timestamp = r.UpdatedAt
             })
-            .ToListAsync(ct);
+            .ToList();
 
-        var recentComments = await db.Comments
+        var recentComments = (await db.Comments
             .AsNoTracking()
             .Where(c => !c.IsHidden)
             .Include(c => c.User)
             .Include(c => c.Title)
+            .ToListAsync(ct))
             .OrderByDescending(c => c.CreatedAt)
             .Take(8)
             .Select(c => new
@@ -111,7 +208,7 @@ public sealed class AnalyticsService(CinemaDbContext db)
                 detail = c.Body.Length > 72 ? c.Body.Substring(0, 72) + "…" : c.Body,
                 timestamp = c.CreatedAt
             })
-            .ToListAsync(ct);
+            .ToList();
 
         var recentTitles = titles
             .OrderByDescending(t => t.CreatedAt)
@@ -152,6 +249,10 @@ public sealed class AnalyticsService(CinemaDbContext db)
             },
             genreBreakdown,
             ratingHistogram,
+            viewsTimeline,
+            playbackEngagement,
+            catalogHealth,
+            topWatchedTitles,
             trending = catalogRows.Take(8).ToList(),
             catalogTable = catalogRows,
             activity

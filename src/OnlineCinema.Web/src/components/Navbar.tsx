@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink } from 'react-router-dom';
-import { MagnifyingGlass, List, X, FilmStrip, UserCircle, ShieldCheck, BookmarkSimple } from '@phosphor-icons/react';
+import { MagnifyingGlass, List, X, FilmStrip, ShieldCheck, BookmarkSimple } from '@phosphor-icons/react';
 import { useAuth } from '../context/AuthContext';
 import { QuickSearchModal } from './QuickSearchModal';
 
@@ -8,9 +8,8 @@ const NAV_LINKS = [
   { to: '/', label: 'Главная' },
   { to: '/catalog', label: 'Каталог' },
   { to: '/collections', label: 'Подборки' },
-  { to: '/news', label: 'Журнал' },
   { to: '/tonight', label: 'Кино на вечер' },
-  { to: '/analytics', label: 'Аналитика' },
+  { to: '/news', label: 'Журнал' },
 ];
 
 export function Navbar() {
@@ -60,36 +59,6 @@ export function Navbar() {
                   {link.label}
                 </NavLink>
               ))}
-              {user && (
-                <NavLink
-                  to="/library"
-                  className={({ isActive }) =>
-                    `inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[14px] font-medium transition-colors whitespace-nowrap ${
-                      isActive
-                        ? 'bg-[var(--bg-subtle)] text-[var(--ink-primary)]'
-                        : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)]/60'
-                    }`
-                  }
-                >
-                  <BookmarkSimple size={15} />
-                  Библиотека
-                </NavLink>
-              )}
-              {isStaff && (
-                <NavLink
-                  to="/admin"
-                  className={({ isActive }) =>
-                    `inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[14px] font-medium transition-colors whitespace-nowrap ${
-                      isActive
-                        ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
-                        : 'text-[var(--ink-secondary)] hover:text-[var(--accent)]'
-                    }`
-                  }
-                >
-                  <ShieldCheck size={15} />
-                  Админка
-                </NavLink>
-              )}
             </nav>
           </div>
 
@@ -107,21 +76,37 @@ export function Navbar() {
             </button>
 
             {user ? (
-              <div className="hidden lg:flex items-center gap-2">
-                <Link
-                  to="/profile"
-                  className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)] max-w-[160px]"
+              <div className="hidden lg:flex items-center gap-1.5">
+                <NavLink
+                  to="/library"
+                  title={user.displayName}
+                  className={({ isActive }) =>
+                    `inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors whitespace-nowrap ${
+                      isActive
+                        ? 'bg-[var(--bg-subtle)] text-[var(--ink-primary)]'
+                        : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)]/70 hover:text-[var(--ink-primary)]'
+                    }`
+                  }
                 >
-                  <UserCircle size={18} className="shrink-0" />
-                  <span className="truncate">{user.displayName}</span>
-                </Link>
-                <button
-                  type="button"
-                  onClick={logout}
-                  className="rounded-lg px-2 py-1.5 text-xs font-medium text-[var(--ink-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)] cursor-pointer"
-                >
-                  Выйти
-                </button>
+                  <BookmarkSimple size={16} className="shrink-0" />
+                  <span>Медиатека</span>
+                </NavLink>
+
+                {isStaff && (
+                  <NavLink
+                    to="/admin"
+                    className={({ isActive }) =>
+                      `inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors whitespace-nowrap ${
+                        isActive
+                          ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                          : 'text-[var(--ink-secondary)] hover:bg-[var(--accent-soft)]/60 hover:text-[var(--accent)]'
+                      }`
+                    }
+                  >
+                    <ShieldCheck size={16} className="shrink-0" />
+                    <span>Админка</span>
+                  </NavLink>
+                )}
               </div>
             ) : (
               <Link
@@ -170,7 +155,7 @@ export function Navbar() {
                   }`
                 }
               >
-                Моя библиотека
+                Медиатека и профиль
               </NavLink>
             )}
             {isStaff && (
@@ -185,7 +170,7 @@ export function Navbar() {
             <div className="pt-2 border-t border-[var(--border-subtle)]">
               {user ? (
                 <div className="flex items-center justify-between px-3 py-1.5">
-                  <Link to="/profile" onClick={() => setMobileOpen(false)} className="text-sm font-medium">
+                  <Link to="/library?tab=profile" onClick={() => setMobileOpen(false)} className="text-sm font-medium">
                     {user.displayName}
                   </Link>
                   <button

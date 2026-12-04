@@ -241,4 +241,24 @@ public sealed class IntegrationFeaturesTests : IDisposable
         var contAfter = await library.GetContinueWatchingAsync(user.Id, CancellationToken.None);
         Assert.Empty(contAfter);
     }
+
+    [Fact]
+    public async Task Analytics_IsRestrictedToAdminOrModerator_AndReturnsTelemetry()
+    {
+        var authAttr = typeof(AnalyticsController)
+            .GetCustomAttributes(typeof(Microsoft.AspNetCore.Authorization.AuthorizeAttribute), inherit: true)
+            .Cast<Microsoft.AspNetCore.Authorization.AuthorizeAttribute>()
+            .SingleOrDefault();
+
+        Assert.NotNull(authAttr);
+        Assert.Equal("Admin,Moderator", authAttr!.Roles);
+
+        var svc = new AnalyticsService(_db);
+        var payload = await svc.GetOverviewAsync(7, CancellationToken.None);
+        var json = System.Text.Json.JsonSerializer.Serialize(payload);
+        Assert.Contains("viewsTimeline", json);
+        Assert.Contains("playbackEngagement", json);
+        Assert.Contains("catalogHealth", json);
+        Assert.Contains("topWatchedTitles", json);
+    }
 }

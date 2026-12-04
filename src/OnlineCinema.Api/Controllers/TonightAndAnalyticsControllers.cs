@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using OnlineCinema.Api.Features;
 
@@ -58,7 +59,7 @@ public sealed class TonightController(TonightService tonight) : ControllerBase
     }
 }
 
-[ApiController, Route("api/analytics")]
+[ApiController, Authorize(Roles = "Admin,Moderator"), Route("api/analytics")]
 public sealed class AnalyticsController(AnalyticsService analytics) : ControllerBase
 {
     [HttpGet("overview")]

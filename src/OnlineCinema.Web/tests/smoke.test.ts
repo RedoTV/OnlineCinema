@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { extractErrorMessage } from '../src/api/client';
 import { extractYoutubeId, parseEpisodeNumberFromFilename } from '../src/components/admin/adminTitleForm';
 import { formatTimecode } from '../src/utils/date';
+import { formatActiveStreamTitle, formatOnlineLabel } from '../src/utils/playbackLabels';
 
 describe('API error extraction', () => {
   it('returns fallback for unknown errors', () => {
@@ -26,5 +27,11 @@ describe('v3.8 admin & playback helpers', () => {
   it('formats playback timecodes reliably', () => {
     expect(formatTimecode(185)).toBe('03:05');
     expect(formatTimecode(3665)).toBe('1:01:05');
+  });
+
+  it('strips repeated title prefix into clean episode labels', () => {
+    const choice = { name: 'Любовь под прикрытием / 나의 유죄인간 S01E4', cursor: 'c1', playable: true, season: 1, episode: 4, isHls: true };
+    expect(formatOnlineLabel(choice, 'episode', 'Любовь под прикрытием', [])).toBe('4 серия');
+    expect(formatActiveStreamTitle({ label: choice.name, season: 1, episode: 4 }, 'series', [])).toBe('Сезон 1 · Серия 4');
   });
 });

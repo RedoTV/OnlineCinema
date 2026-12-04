@@ -155,11 +155,14 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 var enableDocs = app.Environment.IsDevelopment() ||
-                 builder.Configuration.GetValue("ENABLE_API_DOCS", false);
+                 builder.Configuration.GetValue("ENABLE_API_DOCS", true);
 if (enableDocs)
 {
     app.MapOpenApi();
-    app.MapScalarApiReference();
+    app.MapScalarApiReference(options =>
+    {
+        options.Title = "Кинотека API — Документация";
+    });
 }
 
 app.MapControllers();

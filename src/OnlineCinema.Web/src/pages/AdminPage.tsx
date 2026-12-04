@@ -18,6 +18,7 @@ import { useAuth } from '../context/AuthContext';
 import { RichEditor } from '../components/RichEditor';
 import { PosterImage } from '../components/PosterImage';
 import { AdminTitleStudio } from '../components/admin/AdminTitleStudio';
+import { AdminAnalyticsDashboard } from '../components/admin/AdminAnalyticsDashboard';
 import {
   detailToFormState,
   EMPTY_TITLE_FORM,
@@ -27,7 +28,8 @@ import { MediaDropzone } from '../components/admin/MediaDropzone';
 import { formatRuDate } from '../utils/date';
 import type { AdminTitleRow, TitleDetail, TitleSummary } from '../types/cinema';
 
-type AdminTab = 'sync' | 'manual' | 'articles' | 'directories' | 'moderation';
+type AdminTab = 'sync' | 'manual' | 'analytics' | 'articles' | 'directories' | 'moderation';
+const VALID_ADMIN_TABS = new Set<AdminTab>(['sync', 'manual', 'analytics', 'articles', 'directories', 'moderation']);
 
 interface AdminCommentRow {
   id: number;
@@ -69,7 +71,14 @@ export function AdminPage() {
   const { user } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const queryClient = useQueryClient();
-  const [tab, setTab] = useState<AdminTab>('sync');
+  const urlTab = searchParams.get('tab') as AdminTab | null;
+  const tab: AdminTab = urlTab && VALID_ADMIN_TABS.has(urlTab) ? urlTab : 'sync';
+  const setTab = (next: AdminTab) => {
+    const updated = new URLSearchParams(searchParams);
+    if (next === 'sync') updated.delete('tab');
+    else updated.set('tab', next);
+    setSearchParams(updated, { replace: true });
+  };
 
   // KinoAPI search & batch
   const [kinoQuery, setKinoQuery] = useState('');
@@ -234,7 +243,10 @@ export function AdminPage() {
     setEditingId(detail.id);
     setSelectedTitleDetail(detail);
     setForm(detailToFormState(detail));
-    setTab('manual');
+    const updated = new URLSearchParams(searchParams);
+    updated.delete('edit');
+    updated.set('tab', 'manual');
+    setSearchParams(updated, { replace: true });
   }
 
   const editParam = searchParams.get('edit');
@@ -244,8 +256,10 @@ export function AdminPage() {
     let cancelled = false;
     void cinemaApi.getTitle(id).then((detail) => {
       if (cancelled) return;
-      applyTitleDetailToForm(detail);
-      setSearchParams({}, { replace: true });
+      setEditingId(detail.id);
+      setSelectedTitleDetail(detail);
+      setForm(detailToFormState(detail));
+      setSearchParams({ tab: 'manual' }, { replace: true });
     });
     return () => {
       cancelled = true;
@@ -321,6 +335,7 @@ export function AdminPage() {
           {[
             { id: 'sync', label: 'Синхронизация Kino API' },
             { id: 'manual', label: 'Каталог и медиа' },
+            { id: 'analytics', label: 'Аналитика' },
             { id: 'articles', label: 'Журнал' },
             { id: 'directories', label: 'Справочники' },
             { id: 'moderation', label: 'Модерация' },
@@ -670,6 +685,9 @@ export function AdminPage() {
           </div>
         </div>
       )}
+
+      {/* TAB 2b: ANALYTICS */}
+      {tab === 'analytics' && <AdminAnalyticsDashboard />}
 
       {/* TAB 3: ARTICLES (TIPTAP) */}
       {tab === 'articles' && (
