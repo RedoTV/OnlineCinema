@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
-using OnlineCinema.Api.Features;
+using OnlineCinema.Api.Features.Articles;
+using OnlineCinema.Api.Web;
 
 namespace OnlineCinema.Api.Controllers;
 
@@ -12,10 +13,8 @@ public sealed class ArticlesController(ArticleService articles) : ControllerBase
         [FromQuery] string? q = null,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 12,
-        CancellationToken ct = default)
-    {
-        return Ok(await articles.GetArticlesAsync(category, q, page, pageSize, includeUnpublished: User.IsStaff(), ct));
-    }
+        CancellationToken ct = default) =>
+        Ok(await articles.GetArticlesAsync(category, q, page, pageSize, includeUnpublished: User.IsStaff(), ct));
 
     [HttpGet("{idOrSlug}")]
     public async Task<ActionResult<ArticleDetailDto>> GetOne(string idOrSlug, CancellationToken ct)

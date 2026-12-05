@@ -1,20 +1,21 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using OnlineCinema.Api.Features;
-using OnlineCinema.Api.Infrastructure.Persistence.Entities;
+using OnlineCinema.Api.Features.Admin;
+using OnlineCinema.Api.Features.Articles;
+using OnlineCinema.Api.Features.Catalog;
+using OnlineCinema.Api.Features.Library;
+using OnlineCinema.Api.Features.Tonight;
+using OnlineCinema.Api.Web;
 
 namespace OnlineCinema.Api.Controllers;
 
-public sealed record ImportKinoTitleRequest(string Source, string ExternalId, string? Kind, bool ImportEpisodes = true, bool ForceRefresh = false);
-public sealed record SetCommentVisibilityRequest(bool IsHidden);
-public sealed record UpdateUserRoleRequest(string Role);
-public sealed record CreateGenreRequest(string Name);
-public sealed record BatchEpisodesRequest(int Count);
-public sealed record UpdateAiSettingsRequest(bool Enabled, string PrimaryModel, string? FallbackModel);
-public sealed record TestAiModelRequest(string? Model);
-
 [ApiController, Authorize(Roles = "Admin,Moderator"), Route("api/admin")]
-public sealed class AdminController(AdminService admin, CatalogService catalog, LibraryService library, ArticleService articles, IAiCuratorClient ai) : ControllerBase
+public sealed class AdminController(
+    AdminService admin,
+    CatalogService catalog,
+    LibraryService library,
+    ArticleService articles,
+    IAiCuratorClient ai) : ControllerBase
 {
     [HttpGet("dashboard")]
     public async Task<IActionResult> Dashboard(CancellationToken ct) => Ok(await admin.GetDashboardAsync(ct));
@@ -26,7 +27,8 @@ public sealed class AdminController(AdminService admin, CatalogService catalog, 
     public async Task<IActionResult> SyncChanges(CancellationToken ct) => Ok(await admin.TriggerCursorSyncAsync(ct));
 
     [HttpPost("sync/bulk")]
-    public async Task<IActionResult> SyncBulk([FromBody] BulkSyncRequest req, CancellationToken ct) => Ok(await admin.TriggerBulkPagesAsync(req, ct));
+    public async Task<IActionResult> SyncBulk([FromBody] BulkSyncRequest req, CancellationToken ct) =>
+        Ok(await admin.TriggerBulkPagesAsync(req, ct));
 
     [HttpGet("titles")]
     public async Task<IActionResult> SearchTitles(
@@ -86,50 +88,39 @@ public sealed class AdminController(AdminService admin, CatalogService catalog, 
 
     [HttpPost("titles/{id:int}/poster")]
     [RequestSizeLimit(20 * 1024 * 1024)]
-    public async Task<IActionResult> UploadPoster(int id, IFormFile file, CancellationToken ct)
-    {
-        if (file is null) return BadRequest(new { message = "Файл не передан." });
-        return Ok(new { posterUrl = await admin.UploadTitlePosterAsync(id, file, ct) });
-    }
+    public async Task<IActionResult> UploadPoster(int id, IFormFile file, CancellationToken ct) =>
+        file is null
+            ? BadRequest(new { message = "Файл не передан." })
+            : Ok(new { posterUrl = await admin.UploadTitlePosterAsync(id, file, ct) });
 
     [HttpPost("titles/{id:int}/backdrop")]
     [RequestSizeLimit(20 * 1024 * 1024)]
-    public async Task<IActionResult> UploadBackdrop(int id, IFormFile file, CancellationToken ct)
-    {
-        if (file is null) return BadRequest(new { message = "Файл не передан." });
-        return Ok(new { backdropUrl = await admin.UploadTitleBackdropAsync(id, file, ct) });
-    }
+    public async Task<IActionResult> UploadBackdrop(int id, IFormFile file, CancellationToken ct) =>
+        file is null
+            ? BadRequest(new { message = "Файл не передан." })
+            : Ok(new { backdropUrl = await admin.UploadTitleBackdropAsync(id, file, ct) });
 
     [HttpPost("titles/{id:int}/video")]
     [RequestSizeLimit(2_147_483_648)]
     [RequestFormLimits(MultipartBodyLengthLimit = 2_147_483_648)]
-    public async Task<IActionResult> UploadTitleVideo(int id, IFormFile file, CancellationToken ct)
-    {
-        if (file is null) return BadRequest(new { message = "Видеофайл не передан." });
-        return Ok(await admin.UploadTitleVideoAsync(id, file, ct));
-    }
+    public async Task<IActionResult> UploadTitleVideo(int id, IFormFile file, CancellationToken ct) =>
+        file is null
+            ? BadRequest(new { message = "Видеофайл не передан." })
+            : Ok(await admin.UploadTitleVideoAsync(id, file, ct));
 
     [HttpPost("episodes/{episodeId:int}/video")]
     [RequestSizeLimit(2_147_483_648)]
     [RequestFormLimits(MultipartBodyLengthLimit = 2_147_483_648)]
-    public async Task<IActionResult> UploadEpisodeVideo(int episodeId, IFormFile file, CancellationToken ct)
-    {
-        if (file is null) return BadRequest(new { message = "Видеофайл не передан." });
-        return Ok(await admin.UploadEpisodeVideoAsync(episodeId, file, ct));
-    }
+    public async Task<IActionResult> UploadEpisodeVideo(int episodeId, IFormFile file, CancellationToken ct) =>
+        file is null
+            ? BadRequest(new { message = "Видеофайл не передан." })
+            : Ok(await admin.UploadEpisodeVideoAsync(episodeId, file, ct));
 
     [HttpPost("kino/import")]
-    public async Task<ActionResult<TitleDetailDto>> ImportFromKino([FromBody] ImportKinoTitleRequest req, CancellationToken ct)
-    {
-        TitleKind? kindHint = req.Kind?.ToLowerInvariant() switch
-        {
-            "series" or "tv" => TitleKind.Series,
-            "movie" => TitleKind.Movie,
-            _ => null
-        };
-        return Ok(await catalog.MaterializeFromKinoAsync(
-            req.Source, req.ExternalId, kindHint, req.ImportEpisodes, req.ForceRefresh, User.GetUserId(), ct));
-    }
+    public async Task<ActionResult<TitleDetailDto>> ImportFromKino([FromBody] ImportKinoTitleRequest req, CancellationToken ct) =>
+        Ok(await catalog.MaterializeFromKinoAsync(
+            req.Source, req.ExternalId, CatalogService.ParseKind(req.Kind),
+            req.ImportEpisodes, req.ForceRefresh, User.GetUserId(), ct));
 
     [HttpPost("kino/import-collection")]
     public async Task<IActionResult> ImportCollection([FromBody] ImportCollectionRequest req, CancellationToken ct) =>
@@ -139,8 +130,7 @@ public sealed class AdminController(AdminService admin, CatalogService catalog, 
     public async Task<ActionResult<ArticleDetailDto>> CreateArticle([FromBody] UpsertArticleRequest req, CancellationToken ct)
     {
         var userId = User.GetUserId();
-        if (!userId.HasValue) return Unauthorized();
-        return Ok(await articles.CreateArticleAsync(userId.Value, req, ct));
+        return !userId.HasValue ? Unauthorized() : Ok(await articles.CreateArticleAsync(userId.Value, req, ct));
     }
 
     [HttpPut("articles/{id:int}")]
@@ -156,11 +146,10 @@ public sealed class AdminController(AdminService admin, CatalogService catalog, 
 
     [HttpPost("articles/{id:int}/cover")]
     [RequestSizeLimit(20 * 1024 * 1024)]
-    public async Task<IActionResult> UploadArticleCover(int id, IFormFile file, CancellationToken ct)
-    {
-        if (file is null) return BadRequest(new { message = "Файл не передан." });
-        return Ok(new { coverUrl = await articles.UploadCoverAsync(id, file, ct) });
-    }
+    public async Task<IActionResult> UploadArticleCover(int id, IFormFile file, CancellationToken ct) =>
+        file is null
+            ? BadRequest(new { message = "Файл не передан." })
+            : Ok(new { coverUrl = await articles.UploadCoverAsync(id, file, ct) });
 
     [HttpGet("genres")]
     public async Task<IActionResult> Genres(CancellationToken ct) => Ok(await admin.GetGenresAsync(ct));
@@ -204,7 +193,8 @@ public sealed class AdminController(AdminService admin, CatalogService catalog, 
     public async Task<IActionResult> DeleteComment(int commentId, CancellationToken ct)
     {
         var userId = User.GetUserId();
-        if (!userId.HasValue) return Unauthorized();
+        if (!userId.HasValue)
+            return Unauthorized();
         await library.DeleteOwnOrAdminCommentAsync(userId.Value, true, commentId, ct);
         return NoContent();
     }

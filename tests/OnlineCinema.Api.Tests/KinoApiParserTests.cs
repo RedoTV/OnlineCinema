@@ -1,6 +1,6 @@
 using System.Text.Json.Nodes;
-using OnlineCinema.Api.Infrastructure.KinoApi;
-using OnlineCinema.Api.Infrastructure.Persistence.Entities;
+using OnlineCinema.Domain.Enums;
+using OnlineCinema.Infrastructure.KinoApi;
 using Xunit;
 
 namespace OnlineCinema.Api.Tests;

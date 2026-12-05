@@ -9,13 +9,20 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using OnlineCinema.Api.Controllers;
-using OnlineCinema.Api.Features;
-using OnlineCinema.Api.Infrastructure.KinoApi;
-using OnlineCinema.Api.Infrastructure.Media;
-using OnlineCinema.Api.Infrastructure.Persistence;
-using OnlineCinema.Api.Infrastructure.Persistence.Entities;
-using OnlineCinema.Api.Infrastructure.Security;
-using OnlineCinema.Api.Infrastructure.Web;
+using OnlineCinema.Api.Features.Admin;
+using OnlineCinema.Api.Features.Analytics;
+using OnlineCinema.Api.Features.Articles;
+using OnlineCinema.Api.Features.Catalog;
+using OnlineCinema.Api.Features.Library;
+using OnlineCinema.Api.Features.Tonight;
+using OnlineCinema.Api.Web;
+using OnlineCinema.Domain.Contracts;
+using OnlineCinema.Domain.Entities;
+using OnlineCinema.Domain.Enums;
+using OnlineCinema.Infrastructure.KinoApi;
+using OnlineCinema.Infrastructure.Media;
+using OnlineCinema.Infrastructure.Persistence;
+using OnlineCinema.Infrastructure.Security;
 using Xunit;
 
 namespace OnlineCinema.Api.Tests;
@@ -397,7 +404,7 @@ public sealed class IntegrationFeaturesTests : IDisposable
 
         // 3. DemoCommunitySeeder is idempotent, populates 20 users & 13 uniquely covered articles + showcase
         var cfg = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["SEED_DEMO_DATA"] = "true" }).Build();
-        await OnlineCinema.Api.Infrastructure.Seeding.DemoCommunitySeeder.SeedIfEnabledAsync(_db, cfg, NullLogger.Instance, CancellationToken.None);
+        await OnlineCinema.Infrastructure.Seeding.DemoCommunitySeeder.SeedIfEnabledAsync(_db, cfg, NullLogger.Instance, CancellationToken.None);
         var usersFirst = await _db.Users.CountAsync();
         var articlesFirst = await _db.Articles.CountAsync();
         var commentsFirst = await _db.Comments.CountAsync();
@@ -418,7 +425,7 @@ public sealed class IntegrationFeaturesTests : IDisposable
         var distinctCovers = await _db.Articles.Where(a => a.CoverUrl != null).Select(a => a.CoverUrl!).Distinct().CountAsync();
         Assert.Equal(3, distinctCovers); // 3 seeded titles exist in this test fixture -> 3 unique covers reused only after exhausting pool
 
-        await OnlineCinema.Api.Infrastructure.Seeding.DemoCommunitySeeder.SeedIfEnabledAsync(_db, cfg, NullLogger.Instance, CancellationToken.None);
+        await OnlineCinema.Infrastructure.Seeding.DemoCommunitySeeder.SeedIfEnabledAsync(_db, cfg, NullLogger.Instance, CancellationToken.None);
         Assert.Equal(usersFirst, await _db.Users.CountAsync());
         Assert.Equal(articlesFirst, await _db.Articles.CountAsync());
 

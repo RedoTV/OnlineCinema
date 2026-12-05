@@ -1,9 +1,13 @@
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 
+COPY src/OnlineCinema.Domain/OnlineCinema.Domain.csproj src/OnlineCinema.Domain/
+COPY src/OnlineCinema.Infrastructure/OnlineCinema.Infrastructure.csproj src/OnlineCinema.Infrastructure/
 COPY src/OnlineCinema.Api/OnlineCinema.Api.csproj src/OnlineCinema.Api/
 RUN dotnet restore src/OnlineCinema.Api/OnlineCinema.Api.csproj
 
+COPY src/OnlineCinema.Domain/ src/OnlineCinema.Domain/
+COPY src/OnlineCinema.Infrastructure/ src/OnlineCinema.Infrastructure/
 COPY src/OnlineCinema.Api/ src/OnlineCinema.Api/
 RUN dotnet publish src/OnlineCinema.Api/OnlineCinema.Api.csproj -c Release --no-restore -o /app/publish /p:UseAppHost=false
 
