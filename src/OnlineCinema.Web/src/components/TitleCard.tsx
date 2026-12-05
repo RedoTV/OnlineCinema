@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { cinemaApi } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { PosterImage } from './PosterImage';
+import { getDisplayRating, resolveExternalRef } from '../utils/titleHelpers';
 import type { LibraryStatus, TitleSummary } from '../types/cinema';
 
 interface TitleCardProps {
@@ -28,14 +29,13 @@ export function TitleCard({ item, onOpened }: TitleCardProps) {
   const [localStatus, setLocalStatus] = useState<LibraryStatus | null | undefined>(item.myStatus);
 
   const effectiveStatus = localStatus !== undefined ? localStatus : item.myStatus;
-  const rating = item.kinopoiskRating ?? item.imdbRating ?? (item.localRatingCount > 0 ? item.localRatingAvg : null);
+  const rating = getDisplayRating(item);
 
   async function ensureLocalId(): Promise<number | null> {
     if (item.localId) return item.localId;
-    const source = item.tmdbId ? 'tmdb' : item.kinopoiskId ? 'kinopoisk' : item.imdbId ? 'imdb' : null;
-    const extId = item.tmdbId?.toString() ?? item.kinopoiskId?.toString() ?? item.imdbId ?? null;
-    if (!source || !extId) return null;
-    const detail = await cinemaApi.materializeTitle({ source, externalId: extId, kind: item.kind });
+    const extRef = resolveExternalRef(item);
+    if (!extRef) return null;
+    const detail = await cinemaApi.materializeTitle({ ...extRef, kind: item.kind });
     return detail.id;
   }
 

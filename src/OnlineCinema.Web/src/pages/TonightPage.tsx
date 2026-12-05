@@ -7,6 +7,8 @@ import { toast } from 'sonner';
 import { cinemaApi, extractErrorMessage } from '../api/client';
 import { TonightMatchCard } from '../components/TonightMatchCard';
 import { TonightCuratingLoader } from '../components/TonightCuratingLoader';
+import { TonightGameLounge } from '../components/TonightGameLounge';
+import { SegmentedTabs } from '../components/ui/SegmentedTabs';
 import type { TonightParticipant } from '../types/cinema';
 
 const MOODS = [
@@ -20,7 +22,7 @@ const MOODS = [
 
 export function TonightPage() {
   const navigate = useNavigate();
-  const [tab, setTab] = useState<'solo' | 'room'>('solo');
+  const [tab, setTab] = useState<'solo' | 'room' | 'games'>('solo');
 
   const [mood, setMood] = useState('');
   const [kind, setKind] = useState('');
@@ -129,29 +131,30 @@ export function TonightPage() {
           </p>
         </div>
 
-        <div className="inline-flex rounded-xl bg-[var(--bg-subtle)] p-1 border border-[var(--border-subtle)] self-start">
-          <button
-            type="button"
-            onClick={() => setTab('solo')}
-            className={`rounded-lg px-4 py-1.5 text-sm font-medium cursor-pointer ${
-              tab === 'solo' ? 'bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-xs' : 'text-[var(--ink-secondary)]'
-            }`}
-          >
-            Быстрый подбор
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab('room')}
-            className={`rounded-lg px-4 py-1.5 text-sm font-medium cursor-pointer ${
-              tab === 'room' ? 'bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-xs' : 'text-[var(--ink-secondary)]'
-            }`}
-          >
-            Совместная комната
-          </button>
-        </div>
+        <SegmentedTabs
+          value={tab}
+          onChange={setTab}
+          size="md"
+          className="self-start"
+          options={[
+            { id: 'solo', label: 'Быстрый подбор' },
+            { id: 'room', label: 'Совместная комната' },
+            { id: 'games', label: 'Кино-игры' },
+          ]}
+        />
       </div>
 
-      {tab === 'room' ? (
+      {tab === 'games' ? (
+        <div className="space-y-4">
+          <p className="text-xs text-[var(--ink-secondary)]">
+            Играйте в любой момент в соло-режиме или добавьте второго игрока для кооператива и кино-дуэли.
+          </p>
+          <TonightGameLounge
+            players={participants.map((p) => p.name)}
+            allowQuickCoopToggle
+          />
+        </div>
+      ) : tab === 'room' ? (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           <div className="surface-card p-6 space-y-4">
             <h2 className="font-editorial text-2xl font-semibold">Создать комнату</h2>
@@ -491,6 +494,7 @@ export function TonightPage() {
                 useAi={useAi && Boolean(statusQuery.data?.aiConfigured)}
                 modelName={statusQuery.data?.aiModel}
                 promptPreview={freePrompt.trim() || undefined}
+                players={participants.map((p) => p.name)}
               />
             ) : (
               mutation.data && (

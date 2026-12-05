@@ -1089,31 +1089,17 @@ public sealed class CatalogService(
 
             string? status = m is not null && myStatuses.TryGetValue(m.Id, out var st) ? st : null;
 
-            return new TitleSummaryDto(
-                m?.Id,
-                c.TmdbId,
-                c.KinopoiskId,
-                c.ImdbId,
-                c.Kind == TitleKind.Series ? "series" : "movie",
-                "kinoapi",
-                c.TitleRu,
-                c.TitleOriginal,
-                c.ShortDescription,
-                c.ReleaseYear,
-                c.RuntimeMinutes,
-                c.AgeRating,
-                MediaUrlHelper.ToDisplayUrl(m?.PosterUrl ?? c.PosterUrl),
-                MediaUrlHelper.ToDisplayUrl(m?.BackdropUrl ?? c.BackdropUrl),
-                c.KinopoiskRating,
-                c.ImdbRating,
-                m?.LocalRatingAvg ?? 0m,
-                m?.LocalRatingCount ?? 0,
-                m?.ViewCount ?? 0,
-                c.Genres,
-                c.Countries,
-                !string.IsNullOrWhiteSpace(m?.CustomVideoPath) || !string.IsNullOrWhiteSpace(m?.CustomHlsPlaylistPath),
-                false,
-                status);
+            return FromKinoCard(c) with
+            {
+                LocalId = m?.Id,
+                PosterUrl = MediaUrlHelper.ToDisplayUrl(m?.PosterUrl ?? c.PosterUrl),
+                BackdropUrl = MediaUrlHelper.ToDisplayUrl(m?.BackdropUrl ?? c.BackdropUrl),
+                LocalRatingAvg = m?.LocalRatingAvg ?? 0m,
+                LocalRatingCount = m?.LocalRatingCount ?? 0,
+                ViewCount = m?.ViewCount ?? 0,
+                HasLocalVideo = !string.IsNullOrWhiteSpace(m?.CustomVideoPath) || !string.IsNullOrWhiteSpace(m?.CustomHlsPlaylistPath),
+                MyStatus = status
+            };
         }).ToList();
     }
 

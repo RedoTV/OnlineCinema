@@ -1,5 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
+import { useDebounceValue } from 'usehooks-ts';
 import { Command } from 'cmdk';
 import { MagnifyingGlass, X, ArrowRight, Compass, Sparkle, Newspaper } from '@phosphor-icons/react';
 import { cinemaApi } from '../api/client';
@@ -19,36 +21,20 @@ export function QuickSearchModal({ open, onClose }: QuickSearchModalProps) {
 function QuickSearchPalette({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate();
   const [query, setQuery] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [items, setItems] = useState<SuggestItem[]>([]);
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const trimmed = query.trim();
+  const [debouncedQuery] = useDebounceValue(trimmed, 180);
 
-  useEffect(() => {
-    if (trimmed.length < 2) return;
+  const suggestQuery = useQuery({
+    queryKey: ['quick-suggest', debouncedQuery],
+    queryFn: () => cinemaApi.suggest(debouncedQuery),
+    enabled: debouncedQuery.length >= 2,
+    staleTime: 60_000,
+  });
 
-    let cancelled = false;
-    const timer = window.setTimeout(async () => {
-      setLoading(true);
-      try {
-        const res = await cinemaApi.suggest(trimmed);
-        if (!cancelled) setItems(res);
-      } catch {
-        if (!cancelled) setItems([]);
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    }, 180);
-
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [trimmed]);
-
-  const visibleItems = trimmed.length >= 2 ? items : [];
-  const isSearching = loading && trimmed.length >= 2;
+  const visibleItems = trimmed.length >= 2 ? (suggestQuery.data ?? []) : [];
+  const isSearching = suggestQuery.isFetching && trimmed.length >= 2;
 
   async function openSuggest(item: SuggestItem) {
     if (item.localId) {

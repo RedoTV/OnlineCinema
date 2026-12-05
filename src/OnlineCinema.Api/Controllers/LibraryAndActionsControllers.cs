@@ -42,13 +42,7 @@ public sealed class TitleActionsController(LibraryService library) : ControllerB
     {
         var userId = User.GetUserId();
         if (!userId.HasValue) return Unauthorized();
-        try
-        {
-            var status = await library.SetStatusAsync(userId.Value, titleId, req.Status, ct);
-            return Ok(new { status });
-        }
-        catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
-        catch (ArgumentException ex) { return BadRequest(new { message = ex.Message }); }
+        return Ok(new { status = await library.SetStatusAsync(userId.Value, titleId, req.Status, ct) });
     }
 
     [Authorize, HttpDelete("status")]
@@ -65,13 +59,8 @@ public sealed class TitleActionsController(LibraryService library) : ControllerB
     {
         var userId = User.GetUserId();
         if (!userId.HasValue) return Unauthorized();
-        try
-        {
-            var res = await library.SetRatingAsync(userId.Value, titleId, req.Score, ct);
-            return Ok(new { localRatingAvg = res.Avg, localRatingCount = res.Count, myRating = res.MyRating });
-        }
-        catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
-        catch (ArgumentException ex) { return BadRequest(new { message = ex.Message }); }
+        var res = await library.SetRatingAsync(userId.Value, titleId, req.Score, ct);
+        return Ok(new { localRatingAvg = res.Avg, localRatingCount = res.Count, myRating = res.MyRating });
     }
 
     [Authorize, HttpDelete("rating")]
@@ -79,31 +68,20 @@ public sealed class TitleActionsController(LibraryService library) : ControllerB
     {
         var userId = User.GetUserId();
         if (!userId.HasValue) return Unauthorized();
-        try
-        {
-            var res = await library.RemoveRatingAsync(userId.Value, titleId, ct);
-            return Ok(new { localRatingAvg = res.Avg, localRatingCount = res.Count, myRating = (int?)null });
-        }
-        catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
+        var res = await library.RemoveRatingAsync(userId.Value, titleId, ct);
+        return Ok(new { localRatingAvg = res.Avg, localRatingCount = res.Count, myRating = (int?)null });
     }
 
     [HttpGet("comments")]
-    public async Task<ActionResult<List<CommentDto>>> GetComments(int titleId, CancellationToken ct)
-    {
-        return Ok(await library.GetCommentsAsync(titleId, User.GetUserId(), User.IsStaff(), ct));
-    }
+    public async Task<ActionResult<List<CommentDto>>> GetComments(int titleId, CancellationToken ct) =>
+        Ok(await library.GetCommentsAsync(titleId, User.GetUserId(), User.IsStaff(), ct));
 
     [Authorize, HttpPost("comments")]
     public async Task<ActionResult<CommentDto>> AddComment(int titleId, [FromBody] AddCommentRequest req, CancellationToken ct)
     {
         var userId = User.GetUserId();
         if (!userId.HasValue) return Unauthorized();
-        try
-        {
-            return Ok(await library.AddCommentAsync(userId.Value, titleId, req.ParentId, req.Body, req.IsSpoiler, ct));
-        }
-        catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
-        catch (ArgumentException ex) { return BadRequest(new { message = ex.Message }); }
+        return Ok(await library.AddCommentAsync(userId.Value, titleId, req.ParentId, req.Body, req.IsSpoiler, ct));
     }
 }
 
@@ -115,12 +93,8 @@ public sealed class CommentsController(LibraryService library) : ControllerBase
     {
         var userId = User.GetUserId();
         if (!userId.HasValue) return Unauthorized();
-        try
-        {
-            var res = await library.ToggleCommentLikeAsync(userId.Value, commentId, ct);
-            return Ok(new { likesCount = res.LikesCount, liked = res.Liked });
-        }
-        catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
+        var res = await library.ToggleCommentLikeAsync(userId.Value, commentId, ct);
+        return Ok(new { likesCount = res.LikesCount, liked = res.Liked });
     }
 
     [HttpDelete("{commentId:int}")]
@@ -128,13 +102,8 @@ public sealed class CommentsController(LibraryService library) : ControllerBase
     {
         var userId = User.GetUserId();
         if (!userId.HasValue) return Unauthorized();
-        try
-        {
-            await library.DeleteOwnOrAdminCommentAsync(userId.Value, User.IsStaff(), commentId, ct);
-            return NoContent();
-        }
-        catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
-        catch (UnauthorizedAccessException) { return Forbid(); }
+        await library.DeleteOwnOrAdminCommentAsync(userId.Value, User.IsStaff(), commentId, ct);
+        return NoContent();
     }
 }
 
@@ -146,20 +115,16 @@ public sealed class PlaybackController(LibraryService library) : ControllerBase
     {
         var userId = User.GetUserId();
         if (!userId.HasValue) return Unauthorized();
-        try
-        {
-            await library.SavePlaybackProgressAsync(
-                userId.Value,
-                req.TitleId,
-                req.EpisodeId,
-                req.SeasonNumber,
-                req.EpisodeNumber,
-                req.PositionSeconds,
-                req.DurationSeconds,
-                ct);
-            return NoContent();
-        }
-        catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
+        await library.SavePlaybackProgressAsync(
+            userId.Value,
+            req.TitleId,
+            req.EpisodeId,
+            req.SeasonNumber,
+            req.EpisodeNumber,
+            req.PositionSeconds,
+            req.DurationSeconds,
+            ct);
+        return NoContent();
     }
 
     [HttpDelete("progress/{titleId:int}")]

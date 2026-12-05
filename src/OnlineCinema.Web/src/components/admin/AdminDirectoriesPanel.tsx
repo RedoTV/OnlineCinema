@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useDebounceValue } from 'usehooks-ts';
 import { MagnifyingGlass, Trash } from '@phosphor-icons/react';
 import { toast } from 'sonner';
 import { cinemaApi, extractErrorMessage } from '../../api/client';
@@ -18,15 +19,8 @@ export function AdminDirectoriesPanel() {
   const [newPersonName, setNewPersonName] = useState('');
   const [newPersonEn, setNewPersonEn] = useState('');
   const [peopleSearch, setPeopleSearch] = useState('');
-  const [debouncedPeopleQ, setDebouncedPeopleQ] = useState('');
+  const [debouncedPeopleQ] = useDebounceValue(peopleSearch.trim(), 250);
   const [peopleSort, setPeopleSort] = useState<PeopleSort>('alpha');
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      setDebouncedPeopleQ(peopleSearch.trim());
-    }, 250);
-    return () => window.clearTimeout(timer);
-  }, [peopleSearch]);
 
   const genresQuery = useQuery({
     queryKey: ['admin-genres'],

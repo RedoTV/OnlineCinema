@@ -16,10 +16,8 @@ public sealed class TonightController(TonightService tonight, IAiCuratorClient? 
     }
 
     [HttpPost("recommend")]
-    public async Task<ActionResult<List<TonightCandidateDto>>> Recommend([FromBody] TonightRequest req, CancellationToken ct)
-    {
-        return Ok(await tonight.RecommendAsync(req, User.GetUserId(), ct));
-    }
+    public async Task<ActionResult<List<TonightCandidateDto>>> Recommend([FromBody] TonightRequest req, CancellationToken ct) =>
+        Ok(await tonight.RecommendAsync(req, User.GetUserId(), ct));
 
     [HttpPost("rooms")]
     public async Task<ActionResult<SelectionRoomDto>> CreateRoom([FromBody] CreateRoomRequest req, CancellationToken ct)
@@ -36,46 +34,25 @@ public sealed class TonightController(TonightService tonight, IAiCuratorClient? 
     }
 
     [HttpPost("rooms/{code}/participants")]
-    public async Task<ActionResult<SelectionRoomDto>> JoinRoom(string code, [FromBody] JoinRoomParticipantRequest req, CancellationToken ct)
-    {
-        try
-        {
-            return Ok(await tonight.UpsertParticipantAsync(code, User.GetUserId(), req, ct));
-        }
-        catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
-        catch (ArgumentException ex) { return BadRequest(new { message = ex.Message }); }
-    }
+    public async Task<ActionResult<SelectionRoomDto>> JoinRoom(string code, [FromBody] JoinRoomParticipantRequest req, CancellationToken ct) =>
+        Ok(await tonight.UpsertParticipantAsync(code, User.GetUserId(), req, ct));
 
     [HttpDelete("rooms/{code}/participants/{participantId:int}")]
-    public async Task<ActionResult<SelectionRoomDto>> RemoveParticipant(string code, int participantId, CancellationToken ct)
-    {
-        try
-        {
-            return Ok(await tonight.RemoveParticipantAsync(code, participantId, ct));
-        }
-        catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
-    }
+    public async Task<ActionResult<SelectionRoomDto>> RemoveParticipant(string code, int participantId, CancellationToken ct) =>
+        Ok(await tonight.RemoveParticipantAsync(code, participantId, ct));
 
     [HttpPost("rooms/{code}/recommend")]
     public async Task<ActionResult<List<TonightCandidateDto>>> RecommendRoom(
         string code,
         [FromQuery] string? genreMatchMode = null,
-        CancellationToken ct = default)
-    {
-        try
-        {
-            return Ok(await tonight.RecommendForRoomAsync(code, genreMatchMode, ct));
-        }
-        catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
-    }
+        CancellationToken ct = default) =>
+        Ok(await tonight.RecommendForRoomAsync(code, genreMatchMode, ct));
 }
 
 [ApiController, Authorize(Roles = "Admin,Moderator"), Route("api/analytics")]
 public sealed class AnalyticsController(AnalyticsService analytics) : ControllerBase
 {
     [HttpGet("overview")]
-    public async Task<IActionResult> Overview([FromQuery] int days = 30, CancellationToken ct = default)
-    {
-        return Ok(await analytics.GetOverviewAsync(days, ct));
-    }
+    public async Task<IActionResult> Overview([FromQuery] int days = 30, CancellationToken ct = default) =>
+        Ok(await analytics.GetOverviewAsync(days, ct));
 }

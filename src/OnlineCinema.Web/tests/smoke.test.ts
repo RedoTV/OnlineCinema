@@ -3,7 +3,14 @@ import { extractErrorMessage } from '../src/api/client';
 import { extractYoutubeId, parseEpisodeNumberFromFilename } from '../src/components/admin/adminTitleForm';
 import { formatTimecode } from '../src/utils/date';
 import { formatActiveStreamTitle, formatOnlineLabel } from '../src/utils/playbackLabels';
-import { CINEMA_BLITZ_QUESTIONS, evaluateFrameCatch, shuffleQuestions } from '../src/utils/tonightMiniGame';
+import { getDisplayRating, resolveExternalRef } from '../src/utils/titleHelpers';
+import {
+  CINEMA_BLITZ_QUESTIONS,
+  evaluateFrameCatch,
+  getCoopGoal,
+  normalizePlayerNames,
+  shuffleQuestions,
+} from '../src/utils/tonightMiniGame';
 
 describe('API error extraction', () => {
   it('returns fallback for unknown errors', () => {
@@ -55,5 +62,36 @@ describe('tonight curating mini-games', () => {
     expect(evaluateFrameCatch(50)).toEqual({ verdict: 'perfect', points: 100, label: 'Идеальный дубль! +100' });
     expect(evaluateFrameCatch(62)).toEqual({ verdict: 'good', points: 50, label: 'Хороший кадр +50' });
     expect(evaluateFrameCatch(15)).toEqual({ verdict: 'miss', points: 0, label: 'Не в фокусе' });
+  });
+
+  it('normalizes player names and computes co-op milestone goals', () => {
+    expect(normalizePlayerNames([])).toEqual(['Игрок']);
+    expect(normalizePlayerNames(['Аня', ' ', 'Аня'])).toEqual(['Аня', 'Игрок 2', 'Аня (3)']);
+    expect(getCoopGoal(0)).toEqual({ currentTarget: 300, level: 1, progressPct: 0 });
+    expect(getCoopGoal(150)).toEqual({ currentTarget: 300, level: 1, progressPct: 50 });
+    expect(getCoopGoal(450)).toEqual({ currentTarget: 600, level: 2, progressPct: 50 });
+  });
+});
+
+describe('shared title helpers', () => {
+  it('resolves display ratings and external IDs consistently', () => {
+    expect(
+      getDisplayRating({ kinopoiskRating: 8.6, imdbRating: 8.5, localRatingAvg: 9, localRatingCount: 3 }),
+    ).toBe(8.6);
+    expect(
+      getDisplayRating({ kinopoiskRating: null, imdbRating: null, localRatingAvg: 8.2, localRatingCount: 2 }),
+    ).toBe(8.2);
+    expect(
+      getDisplayRating({ kinopoiskRating: null, imdbRating: null, localRatingAvg: 0, localRatingCount: 0 }),
+    ).toBeNull();
+    expect(resolveExternalRef({ tmdbId: 550, kinopoiskId: 361, imdbId: 'tt0137523' })).toEqual({
+      source: 'tmdb',
+      externalId: '550',
+    });
+    expect(resolveExternalRef({ tmdbId: null, kinopoiskId: null, imdbId: 'tt0137523' })).toEqual({
+      source: 'imdb',
+      externalId: 'tt0137523',
+    });
+    expect(resolveExternalRef({ tmdbId: null, kinopoiskId: null, imdbId: null })).toBeNull();
   });
 });

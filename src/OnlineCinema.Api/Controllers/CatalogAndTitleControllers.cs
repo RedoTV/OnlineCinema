@@ -91,17 +91,8 @@ public sealed class CatalogController(CatalogService catalog) : ControllerBase
         string slug,
         [FromQuery] int page = 1,
         [FromQuery] int limit = 24,
-        CancellationToken ct = default)
-    {
-        try
-        {
-            return Ok(await catalog.GetCollectionAsync(slug, page, limit, User.GetUserId(), ct));
-        }
-        catch (ArgumentException ex)
-        {
-            return BadRequest(new { message = ex.Message });
-        }
-    }
+        CancellationToken ct = default) =>
+        Ok(await catalog.GetCollectionAsync(slug, page, limit, User.GetUserId(), ct));
 
     [HttpGet("anime")]
     public async Task<ActionResult<PagedResponse<TitleSummaryDto>>> Anime(
@@ -174,20 +165,8 @@ public sealed class TitlesController(CatalogService catalog) : ControllerBase
             _ => null
         };
 
-        try
-        {
-            var detail = await catalog.MaterializeFromKinoAsync(
-                req.Source, req.ExternalId, kindHint, importEpisodes: true, forceRefresh: false, User.GetUserId(), ct);
-            return Ok(detail);
-        }
-        catch (KeyNotFoundException ex)
-        {
-            return NotFound(new { message = ex.Message });
-        }
-        catch (ArgumentException ex)
-        {
-            return BadRequest(new { message = ex.Message });
-        }
+        return Ok(await catalog.MaterializeFromKinoAsync(
+            req.Source, req.ExternalId, kindHint, importEpisodes: true, forceRefresh: false, User.GetUserId(), ct));
     }
 
     [HttpPost("{id:int}/view")]

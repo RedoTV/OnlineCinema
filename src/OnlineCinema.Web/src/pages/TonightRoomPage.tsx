@@ -1,12 +1,14 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCopyToClipboard } from 'usehooks-ts';
 import { Copy, Sparkle, Trash, Users } from '@phosphor-icons/react';
 import { toast } from 'sonner';
 import { cinemaApi, extractErrorMessage } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { TonightMatchCard } from '../components/TonightMatchCard';
 import { TonightCuratingLoader } from '../components/TonightCuratingLoader';
+import { TonightGameLounge } from '../components/TonightGameLounge';
 
 export function TonightRoomPage() {
   const { code } = useParams();
@@ -18,6 +20,8 @@ export function TonightRoomPage() {
   const [excludedGenres, setExcludedGenres] = useState<string[]>([]);
   const [includeHistory, setIncludeHistory] = useState(Boolean(user));
   const [genreMatchMode, setGenreMatchMode] = useState<'all' | 'any'>('all');
+  const [showRoomGames, setShowRoomGames] = useState(false);
+  const [, copyToClipboard] = useCopyToClipboard();
 
   const roomQuery = useQuery({
     queryKey: ['tonight-room', code],
@@ -66,7 +70,7 @@ export function TonightRoomPage() {
   }
 
   async function copyLink() {
-    await navigator.clipboard.writeText(window.location.href);
+    await copyToClipboard(window.location.href);
     toast.success('Ссылка на комнату скопирована');
   }
 
@@ -239,7 +243,7 @@ export function TonightRoomPage() {
       </div>
 
       {recommendMutation.isPending ? (
-        <TonightCuratingLoader useAi={false} />
+        <TonightCuratingLoader useAi={false} players={room.participants.map((p) => p.displayName)} />
       ) : (
         recommendMutation.data && (
           <section className="space-y-4">
@@ -259,6 +263,31 @@ export function TonightRoomPage() {
           </section>
         )
       )}
+
+      <section className="surface-card p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="font-editorial text-xl font-semibold">Кино-игры для комнаты</h2>
+            <p className="text-xs text-[var(--ink-secondary)]">
+              Кооперативная дуэль и поимка кадра с именами участников этой комнаты.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowRoomGames((prev) => !prev)}
+            className="btn-press rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs font-medium hover:bg-[var(--bg-subtle)] cursor-pointer"
+          >
+            {showRoomGames ? 'Свернуть игры' : 'Играть компанией'}
+          </button>
+        </div>
+        {showRoomGames && (
+          <TonightGameLounge
+            players={room.participants.map((p) => p.displayName)}
+            compact
+            allowQuickCoopToggle
+          />
+        )}
+      </section>
     </div>
   );
 }

@@ -11,6 +11,7 @@ using OnlineCinema.Api.Infrastructure.Media;
 using OnlineCinema.Api.Infrastructure.Persistence;
 using OnlineCinema.Api.Infrastructure.Security;
 using OnlineCinema.Api.Infrastructure.Seeding;
+using OnlineCinema.Api.Infrastructure.Web;
 using Scalar.AspNetCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -140,6 +141,8 @@ builder.Services.AddScoped<ArticleService>();
 builder.Services.AddScoped<AdminService>();
 
 builder.Services.AddControllers();
+builder.Services.AddProblemDetails();
+builder.Services.AddExceptionHandler<ApiExceptionHandler>();
 builder.Services.AddOpenApi();
 
 var app = builder.Build();
@@ -150,6 +153,7 @@ using (var scope = app.Services.CreateScope())
     await CatalogSyncService.EnsureDatabaseAndEnvAdminAsync(scope.ServiceProvider, startupLogger, CancellationToken.None);
 }
 
+app.UseExceptionHandler();
 app.UseCors();
 app.UseRateLimiter();
 app.UseAuthentication();

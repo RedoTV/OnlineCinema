@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { cinemaApi, extractErrorMessage } from '../api/client';
 import { PosterImage } from './PosterImage';
+import { getDisplayRating, resolveExternalRef } from '../utils/titleHelpers';
 import type { TonightCandidate } from '../types/cinema';
 
 export function TonightMatchCard({ pick }: { pick: TonightCandidate }) {
@@ -10,23 +11,21 @@ export function TonightMatchCard({ pick }: { pick: TonightCandidate }) {
   const [opening, setOpening] = useState(false);
 
   const t = pick.title;
-  const rating = t.kinopoiskRating ?? t.imdbRating ?? (t.localRatingCount > 0 ? t.localRatingAvg : null);
+  const rating = getDisplayRating(t);
   const matched = pick.matchedGenres ?? [];
   const missing = pick.missingGenres ?? [];
   const isStrictFullMatch = (pick.isExactMatch !== false && missing.length === 0 && matched.length > 0)
     || (Boolean(pick.usedAi) && pick.isExactMatch !== false);
 
-  const externalSource = t.tmdbId ? 'tmdb' : t.kinopoiskId ? 'kinopoisk' : t.imdbId ? 'imdb' : null;
-  const externalId = t.tmdbId?.toString() ?? t.kinopoiskId?.toString() ?? t.imdbId ?? null;
-  const canOpenExternal = !t.localId && Boolean(externalSource && externalId);
+  const extRef = resolveExternalRef(t);
+  const canOpenExternal = !t.localId && extRef !== null;
 
   async function handleOpenExternal() {
-    if (opening || !externalSource || !externalId) return;
+    if (opening || !extRef) return;
     setOpening(true);
     try {
       const detail = await cinemaApi.materializeTitle({
-        source: externalSource,
-        externalId,
+        ...extRef,
         kind: t.kind,
       });
       navigate(`/title/${detail.id}`);

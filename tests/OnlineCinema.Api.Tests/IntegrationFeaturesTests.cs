@@ -15,6 +15,7 @@ using OnlineCinema.Api.Infrastructure.Media;
 using OnlineCinema.Api.Infrastructure.Persistence;
 using OnlineCinema.Api.Infrastructure.Persistence.Entities;
 using OnlineCinema.Api.Infrastructure.Security;
+using OnlineCinema.Api.Infrastructure.Web;
 using Xunit;
 
 namespace OnlineCinema.Api.Tests;
@@ -518,5 +519,22 @@ public sealed class IntegrationFeaturesTests : IDisposable
         Assert.Equal("Назад в будущее", detectivePicks[0].Title.TitleRu);
         Assert.True(detectivePicks[0].UsedAi);
         Assert.Contains(detectivePicks, p => p.Title.LocalId is null && p.Title.TitleRu == "Бойцовский клуб" && p.UsedAi);
+
+        // 7. Global ApiExceptionHandler maps domain exceptions cleanly
+        var exHandler = new ApiExceptionHandler(NullLogger<ApiExceptionHandler>.Instance);
+        var ctx = new DefaultHttpContext();
+        ctx.Response.Body = new MemoryStream();
+        Assert.True(await exHandler.TryHandleAsync(ctx, new KeyNotFoundException("Missing"), CancellationToken.None));
+        Assert.Equal(StatusCodes.Status404NotFound, ctx.Response.StatusCode);
+
+        ctx = new DefaultHttpContext();
+        ctx.Response.Body = new MemoryStream();
+        Assert.True(await exHandler.TryHandleAsync(ctx, new ArgumentException("Invalid"), CancellationToken.None));
+        Assert.Equal(StatusCodes.Status400BadRequest, ctx.Response.StatusCode);
+
+        ctx = new DefaultHttpContext();
+        ctx.Response.Body = new MemoryStream();
+        Assert.True(await exHandler.TryHandleAsync(ctx, new UnauthorizedAccessException(), CancellationToken.None));
+        Assert.Equal(StatusCodes.Status403Forbidden, ctx.Response.StatusCode);
     }
 }

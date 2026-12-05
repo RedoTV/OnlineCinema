@@ -13,7 +13,9 @@ import { toast } from 'sonner';
 import { cinemaApi, extractErrorMessage } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { PosterImage } from '../components/PosterImage';
+import { SegmentedTabs } from '../components/ui/SegmentedTabs';
 import { AdminTitleStudio } from '../components/admin/AdminTitleStudio';
+import { resolveExternalRef } from '../utils/titleHelpers';
 import { AdminAnalyticsDashboard } from '../components/admin/AdminAnalyticsDashboard';
 import { AdminArticlesPanel } from '../components/admin/AdminArticlesPanel';
 import { AdminDirectoriesPanel } from '../components/admin/AdminDirectoriesPanel';
@@ -196,13 +198,11 @@ export function AdminPage() {
   }
 
   async function importSingleKino(item: TitleSummary) {
-    const source = item.tmdbId ? 'tmdb' : item.kinopoiskId ? 'kinopoisk' : item.imdbId ? 'imdb' : null;
-    const extId = item.tmdbId?.toString() ?? item.kinopoiskId?.toString() ?? item.imdbId ?? null;
-    if (!source || !extId) return;
+    const extRef = resolveExternalRef(item);
+    if (!extRef) return;
     try {
       const saved = await cinemaApi.adminImportKino({
-        source,
-        externalId: extId,
+        ...extRef,
         kind: item.kind,
         importEpisodes: true,
         forceRefresh: true,
@@ -234,28 +234,21 @@ export function AdminPage() {
           </p>
         </div>
 
-        <div className="flex flex-wrap rounded-xl bg-[var(--bg-subtle)] p-1 border border-[var(--border-subtle)] self-start">
-          {[
-            { id: 'sync', label: 'Синхронизация Kino API' },
-            { id: 'manual', label: 'Каталог и медиа' },
-            { id: 'analytics', label: 'Аналитика' },
-            { id: 'articles', label: 'Журнал' },
-            { id: 'directories', label: 'Справочники' },
-            { id: 'moderation', label: 'Модерация' },
-            ...(user?.role === 'Admin' ? [{ id: 'ai', label: 'AI-куратор' }] : []),
-          ].map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setTab(t.id as AdminTab)}
-              className={`rounded-lg px-3 py-1.5 text-xs font-medium cursor-pointer ${
-                tab === t.id ? 'bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-xs' : 'text-[var(--ink-secondary)]'
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
+        <SegmentedTabs
+          value={tab}
+          onChange={setTab}
+          size="sm"
+          className="self-start"
+          options={[
+            { id: 'sync' as const, label: 'Синхронизация Kino API' },
+            { id: 'manual' as const, label: 'Каталог и медиа' },
+            { id: 'analytics' as const, label: 'Аналитика' },
+            { id: 'articles' as const, label: 'Журнал' },
+            { id: 'directories' as const, label: 'Справочники' },
+            { id: 'moderation' as const, label: 'Модерация' },
+            ...(user?.role === 'Admin' ? [{ id: 'ai' as const, label: 'AI-куратор' }] : []),
+          ]}
+        />
       </div>
 
       {dashQuery.data && (

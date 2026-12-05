@@ -116,3 +116,31 @@ export function evaluateFrameCatch(
   }
   return { verdict: 'miss', points: 0, label: 'Не в фокусе' };
 }
+
+export function normalizePlayerNames(names?: readonly string[]): string[] {
+  if (!names || names.length === 0) return ['Игрок'];
+  const cleaned: string[] = [];
+  const seen = new Set<string>();
+  for (let i = 0; i < names.length && cleaned.length < 5; i++) {
+    const label = names[i]?.trim() || `Игрок ${i + 1}`;
+    const key = label.toLowerCase();
+    const unique = seen.has(key) ? `${label} (${i + 1})` : label;
+    seen.add(unique.toLowerCase());
+    cleaned.push(unique);
+  }
+  return cleaned.length > 0 ? cleaned : ['Игрок'];
+}
+
+export function getCoopGoal(teamScore: number): {
+  currentTarget: number;
+  level: number;
+  progressPct: number;
+} {
+  const step = 300;
+  const safeScore = Math.max(0, teamScore);
+  const level = Math.floor(safeScore / step) + 1;
+  const currentTarget = level * step;
+  const prevFloor = (level - 1) * step;
+  const progressPct = Math.min(100, Math.round(((safeScore - prevFloor) / step) * 100));
+  return { currentTarget, level, progressPct };
+}
