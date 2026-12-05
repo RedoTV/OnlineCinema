@@ -2,7 +2,17 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import confetti from 'canvas-confetti';
-import { ArrowClockwise, Crown, ShieldCheck, Sparkle, Ticket, Timer, Trophy } from '@phosphor-icons/react';
+import {
+  ArrowClockwise,
+  ArrowsInSimple,
+  ArrowsOutSimple,
+  Crown,
+  ShieldCheck,
+  Sparkle,
+  Ticket,
+  Timer,
+  Trophy,
+} from '@phosphor-icons/react';
 import { cinemaApi } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import type { FlappyRivalState, RoomPlayerPresence } from '../hooks/useTonightRoomHub';
@@ -21,6 +31,14 @@ import {
   type FlappyGameState,
 } from '../utils/flappyEngine';
 
+export interface CuratingBannerState {
+  isPending: boolean;
+  isReady: boolean;
+  readyCount: number;
+  startedBy?: string | null;
+  onExitToResults?: () => void;
+}
+
 interface CinemaFlappyGameProps {
   seed?: number;
   roomCode?: string;
@@ -28,6 +46,9 @@ interface CinemaFlappyGameProps {
   playerColor?: string;
   rivals?: FlappyRivalState[];
   presence?: RoomPlayerPresence[];
+  isFullscreen?: boolean;
+  onToggleFullscreen?: () => void;
+  curatingBanner?: CuratingBannerState;
   onSendState?: (
     state: {
       y: number;
@@ -52,6 +73,9 @@ export function CinemaFlappyGame({
   playerColor = '#C83E2B',
   rivals = [],
   presence = [],
+  isFullscreen = false,
+  onToggleFullscreen,
+  curatingBanner,
   onSendState,
   onFinishRun,
   onPlayingChange,
@@ -61,6 +85,7 @@ export function CinemaFlappyGame({
   const effectivePlayerName = playerName?.trim() || user?.displayName || 'Гость';
   const mode: 'solo' | 'coop' = roomCode ? 'coop' : 'solo';
 
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const stateRef = useRef<FlappyGameState>(createInitialFlappyState(seed));
   const rivalsRef = useRef<FlappyRivalState[]>(rivals);
@@ -68,6 +93,8 @@ export function CinemaFlappyGame({
   const onSendStateRef = useRef(onSendState);
   const onFinishRunRef = useRef(onFinishRun);
   const onPlayingChangeRef = useRef(onPlayingChange);
+  const onToggleFullscreenRef = useRef(onToggleFullscreen);
+  const isFullscreenRef = useRef(isFullscreen);
 
   const [hud, setHud] = useState<{
     phase: FlappyGameState['phase'];
@@ -116,8 +143,19 @@ export function CinemaFlappyGame({
     onSendStateRef.current = onSendState;
     onFinishRunRef.current = onFinishRun;
     onPlayingChangeRef.current = onPlayingChange;
+    onToggleFullscreenRef.current = onToggleFullscreen;
+    isFullscreenRef.current = isFullscreen;
     submitMutateRef.current = submitScoreMutation.mutate;
   });
+
+  useEffect(() => {
+    if (!isFullscreen) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [isFullscreen]);
 
   const triggerFlap = useCallback(() => {
     const prev = stateRef.current;
@@ -148,10 +186,18 @@ export function CinemaFlappyGame({
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) {
         return;
       }
-      if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') {
+      if (e.code === 'Escape' && isFullscreenRef.current) {
+        e.preventDefault();
+        onToggleFullscreenRef.current?.();
+        return;
+      }
+
+      const isGameFocused = Boolean(containerRef.current?.contains(document.activeElement));
+      const canControl = stateRef.current.phase === 'playing' || isFullscreenRef.current || isGameFocused;
+      if (canControl && (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW')) {
         e.preventDefault();
         triggerFlap();
       }
@@ -251,16 +297,44 @@ export function CinemaFlappyGame({
   const bestPersonal = lastResult?.personalBest ?? leaderboardQuery.data?.currentUserEntry?.bestScore ?? 0;
 
   return (
-    <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3.5 sm:p-4 space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-        <div className="flex items-center gap-2">
+    <div
+      ref={containerRef}
+      tabIndex={-1}
+      className={
+        isFullscreen
+          ? 'fixed inset-0 z-50 bg-[#F8F7F4] p-4 sm:p-6 flex flex-col justify-between gap-3 outline-none overflow-hidden'
+          : 'rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3.5 sm:p-4 space-y-3 outline-none'
+      }
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs shrink-0">
+        <div className="flex flex-wrap items-center gap-2">
           <span className="font-semibold text-[var(--ink-primary)]">Кино-Флэппи</span>
           <span className="rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] px-2 py-0.5 text-[10px] text-[var(--ink-secondary)]">
             {roomCode ? `Дуэль · ${rivals.length + 1} в полёте` : 'Соло'}
           </span>
+
+          {isFullscreen && curatingBanner?.isPending && (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-soft)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--accent-hover)]">
+              <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent)] animate-ping" />
+              {curatingBanner.startedBy ? `${curatingBanner.startedBy} запустил подбор…` : 'AI подбирает фильмы…'}
+            </span>
+          )}
+
+          {isFullscreen && curatingBanner?.isReady && curatingBanner.readyCount > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                onToggleFullscreen?.();
+                curatingBanner.onExitToResults?.();
+              }}
+              className="btn-press inline-flex items-center gap-1 rounded-full bg-emerald-600 px-2.5 py-0.5 text-[11px] font-medium text-white cursor-pointer"
+            >
+              <Sparkle size={11} weight="fill" /> Подборка готова ({curatingBanner.readyCount}) · Смотреть
+            </button>
+          )}
         </div>
 
-        <div className="flex items-center gap-2.5 tabular-nums">
+        <div className="flex items-center gap-2 tabular-nums">
           {hud.hasShield && (
             <span className="inline-flex items-center gap-1 rounded-full bg-emerald-600/10 px-2 py-0.5 text-[10px] font-medium text-emerald-700">
               <ShieldCheck size={12} weight="fill" /> Каскадёр
@@ -277,11 +351,22 @@ export function CinemaFlappyGame({
           <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-soft)] px-2.5 py-0.5 font-semibold text-[var(--accent-hover)]">
             {hud.score}
           </span>
+          {onToggleFullscreen && (
+            <button
+              type="button"
+              onClick={onToggleFullscreen}
+              className="btn-press inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] cursor-pointer"
+              aria-label={isFullscreen ? 'Свернуть из полноэкранного режима' : 'Открыть на весь экран'}
+            >
+              {isFullscreen ? <ArrowsInSimple size={14} /> : <ArrowsOutSimple size={14} />}
+              <span className="hidden sm:inline">{isFullscreen ? 'Свернуть (Esc)' : 'На весь экран'}</span>
+            </button>
+          )}
         </div>
       </div>
 
       {liveStandings.length > 1 && (
-        <div className="flex flex-wrap items-center gap-1.5 text-[11px] tabular-nums">
+        <div className="flex flex-wrap items-center gap-1.5 text-[11px] tabular-nums shrink-0">
           <Crown size={13} className="text-amber-600 shrink-0" weight="fill" />
           {liveStandings.map((p, idx) => (
             <span
@@ -299,19 +384,30 @@ export function CinemaFlappyGame({
         </div>
       )}
 
-      <div className="relative overflow-hidden rounded-xl border border-[var(--border-strong)] bg-[#F8F7F4] select-none">
+      <div
+        className={`relative overflow-hidden rounded-xl border border-[var(--border-strong)] bg-[#F8F7F4] select-none ${
+          isFullscreen ? 'flex-1 min-h-0 flex items-center justify-center' : ''
+        }`}
+      >
         <canvas
           ref={canvasRef}
-          onPointerDown={() => triggerFlap()}
+          onPointerDown={() => {
+            containerRef.current?.focus({ preventScroll: true });
+            triggerFlap();
+          }}
           role="application"
           aria-label="Игровое поле Кино-Флэппи"
-          className="block w-full aspect-[520/300] cursor-pointer touch-manipulation"
+          className={
+            isFullscreen
+              ? 'block h-full max-h-full w-auto max-w-full aspect-[520/300] cursor-pointer touch-manipulation'
+              : 'block w-full aspect-[520/300] cursor-pointer touch-manipulation'
+          }
         />
 
         {hud.phase === 'ready' && (
           <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center bg-[#F8F7F4]/35 px-4 text-center">
             <span className="rounded-full bg-[var(--ink-primary)] px-3.5 py-1.5 text-xs font-medium text-white shadow-sm">
-              Кликните или нажмите Пробел, чтобы взлететь
+              Кликните по экрану или нажмите Пробел, чтобы взлететь
             </span>
             <p className="mt-2 text-[11px] text-[var(--ink-secondary)]">
               Ловите золотые билеты (+3), щит каскадёра и рапид
@@ -349,7 +445,7 @@ export function CinemaFlappyGame({
         )}
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--ink-muted)]">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--ink-muted)] shrink-0">
         <div className="flex flex-wrap items-center gap-2 tabular-nums">
           <Trophy size={13} className="text-amber-600" weight="fill" />
           {(leaderboardQuery.data?.entries ?? []).slice(0, 3).map((e) => (
@@ -358,7 +454,13 @@ export function CinemaFlappyGame({
             </span>
           ))}
         </div>
-        <Link to="/leaderboard" className="font-medium text-[var(--accent)] hover:underline">
+        <Link
+          to="/leaderboard"
+          onClick={() => {
+            if (isFullscreen) onToggleFullscreen?.();
+          }}
+          className="font-medium text-[var(--accent)] hover:underline"
+        >
           Таблица лидеров →
         </Link>
       </div>
@@ -389,11 +491,9 @@ function drawCanvas(
   ctx.save();
   ctx.scale(dpr, dpr);
 
-  // Warm archival paper canvas
   ctx.fillStyle = '#F8F7F4';
   ctx.fillRect(0, 0, FLAPPY_WIDTH, FLAPPY_HEIGHT);
 
-  // Subtle vertical editorial grid lines scrolling slowly
   ctx.strokeStyle = 'rgba(20, 19, 17, 0.04)';
   ctx.lineWidth = 1;
   const gridOffset = -(state.distanceX * 0.25) % 48;
@@ -404,13 +504,11 @@ function drawCanvas(
     ctx.stroke();
   }
 
-  // Slow-Mo subtle tint
   if (nowMs < state.slowMoUntilMs) {
     ctx.fillStyle = 'rgba(29, 78, 216, 0.05)';
     ctx.fillRect(0, FLAPPY_CEILING_Y, FLAPPY_WIDTH, FLAPPY_FLOOR_Y - FLAPPY_CEILING_Y);
   }
 
-  // Pipes & pickups
   for (const pipe of state.pipes) {
     const topH = Math.max(0, pipe.gapY - pipe.gapHeight / 2 - FLAPPY_CEILING_Y);
     const botY = pipe.gapY + pipe.gapHeight / 2;
@@ -420,7 +518,6 @@ function drawCanvas(
     ctx.fillRect(pipe.x, FLAPPY_CEILING_Y, FLAPPY_PIPE_WIDTH, topH);
     ctx.fillRect(pipe.x, botY, FLAPPY_PIPE_WIDTH, botH);
 
-    // Clapper accents at pipe lip
     ctx.fillStyle = '#C83E2B';
     if (topH > 6) ctx.fillRect(pipe.x - 2, FLAPPY_CEILING_Y + topH - 6, FLAPPY_PIPE_WIDTH + 4, 6);
     if (botH > 6) ctx.fillRect(pipe.x - 2, botY, FLAPPY_PIPE_WIDTH + 4, 6);
@@ -432,7 +529,6 @@ function drawCanvas(
     }
   }
 
-  // Rivals in multiplayer rooms
   for (const rival of rivals) {
     const relX = Math.max(24, Math.min(FLAPPY_WIDTH - 24, FLAPPY_BIRD_X + (rival.distanceX - state.distanceX)));
     ctx.save();
@@ -453,7 +549,6 @@ function drawCanvas(
     ctx.restore();
   }
 
-  // Local player bird
   const blinking = nowMs < state.invulnerableUntilMs && Math.floor(nowMs / 90) % 2 === 0;
   drawBird(ctx, FLAPPY_BIRD_X, state.birdY, state.velocityY, playerColor, state.hasShield, blinking);
   if (rivals.length > 0) {
@@ -463,7 +558,6 @@ function drawCanvas(
     ctx.fillText(playerName, FLAPPY_BIRD_X, Math.max(FLAPPY_CEILING_Y + 12, state.birdY - 20));
   }
 
-  // Top & bottom perforated film strips
   drawFilmStrip(ctx, 0, FLAPPY_CEILING_Y, state.distanceX);
   drawFilmStrip(ctx, FLAPPY_FLOOR_Y, FLAPPY_HEIGHT - FLAPPY_FLOOR_Y, state.distanceX);
 
@@ -541,19 +635,16 @@ function drawBird(
     ctx.stroke();
   }
 
-  // Body
   ctx.fillStyle = color;
   ctx.beginPath();
   ctx.ellipse(0, 0, FLAPPY_BIRD_RADIUS + 1, FLAPPY_BIRD_RADIUS - 1, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Wing flap
   ctx.fillStyle = 'rgba(255,255,255,0.86)';
   ctx.beginPath();
   ctx.ellipse(-3, 2 + (velocityY < 0 ? 2 : -1), 6, 4, -0.25, 0, Math.PI * 2);
   ctx.fill();
 
-  // Eye
   ctx.fillStyle = '#FFFFFF';
   ctx.beginPath();
   ctx.arc(6, -4, 4, 0, Math.PI * 2);
@@ -563,7 +654,6 @@ function drawBird(
   ctx.arc(7.2, -4, 1.8, 0, Math.PI * 2);
   ctx.fill();
 
-  // Beak
   ctx.fillStyle = '#F59E0B';
   ctx.beginPath();
   ctx.moveTo(FLAPPY_BIRD_RADIUS, -2);

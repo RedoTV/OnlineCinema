@@ -8,12 +8,22 @@ import { cinemaApi, extractErrorMessage } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useTonightRoomHub } from '../hooks/useTonightRoomHub';
 import { TonightMatchCard } from '../components/TonightMatchCard';
-import { TonightCuratingLoader } from '../components/TonightCuratingLoader';
+import { TonightCuratingStatus } from '../components/TonightCuratingStatus';
+import { TonightArcadeSection } from '../components/TonightArcadeSection';
+
+function hashRoomCode(code: string): number {
+  let h = 202612;
+  for (let i = 0; i < code.length; i++) {
+    h = (Math.imul(h, 31) + code.charCodeAt(i)) >>> 0;
+  }
+  return Math.max(1000, h % 999999);
+}
 
 export function TonightRoomPage() {
   const { code } = useParams();
   const { user } = useAuth();
   const queryClient = useQueryClient();
+  const resultsRef = useRef<HTMLElement | null>(null);
 
   const [displayName, setDisplayName] = useState(user?.displayName ?? '');
   const [preferredGenres, setPreferredGenres] = useState<string[]>([]);
@@ -23,8 +33,6 @@ export function TonightRoomPage() {
   const [prompt, setPrompt] = useState('');
   const [useAi, setUseAi] = useState(true);
 
-  const isPlayingMiniGameRef = useRef(false);
-  const [resultsReleased, setResultsReleased] = useState(true);
   const prevStatusRef = useRef<string>('idle');
   const [, copyToClipboard] = useCopyToClipboard();
 
@@ -63,7 +71,6 @@ export function TonightRoomPage() {
     const queryTs = Date.parse(querySelection.startedAt ?? '') || 0;
     if (hubTs > queryTs) return hubSelection;
     if (queryTs > hubTs) return querySelection;
-    // Same round timestamp: ready wins over selecting
     return querySelection.status === 'ready' ? querySelection : hubSelection;
   })();
 
@@ -72,14 +79,7 @@ export function TonightRoomPage() {
   useEffect(() => {
     const prev = prevStatusRef.current;
     prevStatusRef.current = selectionStatus;
-
-    if (selectionStatus === 'selecting' && prev !== 'selecting') {
-      isPlayingMiniGameRef.current = false;
-      setResultsReleased(false);
-    } else if (selectionStatus === 'ready' && prev !== 'ready') {
-      if (!isPlayingMiniGameRef.current) {
-        setResultsReleased(true);
-      }
+    if (selectionStatus === 'ready' && prev !== 'ready') {
       void queryClient.invalidateQueries({ queryKey: ['tonight-room', code] });
     }
   }, [code, queryClient, selectionStatus]);
@@ -153,6 +153,11 @@ export function TonightRoomPage() {
   const onlineNames = hub.presence.length > 0
     ? hub.presence.map((p) => p.playerName)
     : room.participants.map((p) => p.displayName);
+
+  const stableSeed =
+    activeSelection && activeSelection.gameSeed > 0
+      ? activeSelection.gameSeed
+      : hashRoomCode(room.code);
 
   return (
     <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8 pt-8 pb-16 space-y-8">
@@ -334,30 +339,16 @@ export function TonightRoomPage() {
         </div>
       </div>
 
-      {isSelectingNow || (selectionStatus === 'ready' && !resultsReleased) ? (
-        <TonightCuratingLoader
+      {isSelectingNow ? (
+        <TonightCuratingStatus
           useAi={Boolean(statusQuery.data?.aiConfigured && useAi)}
           modelName={statusQuery.data?.aiModel}
           promptPreview={activeSelection?.prompt ?? (prompt.trim() || undefined)}
           startedBy={activeSelection?.startedBy ?? effectiveName}
-          roomCode={room.code}
-          gameSeed={activeSelection?.gameSeed || 202612}
-          playerName={effectiveName}
-          playerColor={hub.playerColor}
-          rivals={hub.rivals}
-          presence={hub.presence}
-          onSendFlappyState={hub.sendFlappyState}
-          onFlappyFinish={hub.notifyFlappyFinished}
-          isReady={!isSelectingNow && selectionStatus === 'ready'}
-          readyCount={effectiveResults.length}
-          onViewResults={() => setResultsReleased(true)}
-          onPlayingChange={(playing) => {
-            isPlayingMiniGameRef.current = playing;
-          }}
         />
       ) : (
         effectiveResults.length > 0 && (
-          <section className="space-y-4">
+          <section ref={resultsRef} className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2.5">
                 <h2 className="font-editorial text-2xl font-semibold">Общий выбор комнаты</h2>
@@ -387,6 +378,24 @@ export function TonightRoomPage() {
           </section>
         )
       )}
+
+      <TonightArcadeSection
+        roomCode={room.code}
+        gameSeed={stableSeed}
+        playerName={effectiveName}
+        playerColor={hub.playerColor}
+        rivals={hub.rivals}
+        presence={hub.presence}
+        onSendFlappyState={hub.sendFlappyState}
+        onFlappyFinish={hub.notifyFlappyFinished}
+        curatingBanner={{
+          isPending: isSelectingNow,
+          isReady: !isSelectingNow && effectiveResults.length > 0,
+          readyCount: effectiveResults.length,
+          startedBy: activeSelection?.startedBy,
+          onExitToResults: () => resultsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+        }}
+      />
     </div>
   );
 }

@@ -27,7 +27,8 @@ public sealed partial class TonightService(
             MaxRuntimeMinutes = req.MaxRuntimeMinutes,
             MinRating = req.MinRating,
             ExcludeWatched = req.ExcludeWatched,
-            ExpiresAt = DateTimeOffset.UtcNow.AddDays(3)
+            ExpiresAt = DateTimeOffset.UtcNow.AddDays(3),
+            GameSeed = Random.Shared.Next(1000, 999999)
         };
         db.SelectionRooms.Add(room);
         await db.SaveChangesAsync(ct);

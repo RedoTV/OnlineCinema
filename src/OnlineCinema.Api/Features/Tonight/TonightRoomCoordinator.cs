@@ -130,7 +130,7 @@ public sealed class TonightRoomCoordinator(
             var prompt = string.IsNullOrWhiteSpace(request.Prompt) ? null : request.Prompt.Trim();
             var startedBy = string.IsNullOrWhiteSpace(request.InitiatedBy) ? "Участник" : request.InitiatedBy.Trim();
             var startedAt = DateTimeOffset.UtcNow;
-            var seed = Random.Shared.Next(1000, 999999);
+            int seed;
 
             using (var scope = scopeFactory.CreateScope())
             {
@@ -138,6 +138,7 @@ public sealed class TonightRoomCoordinator(
                 var room = await db.SelectionRooms.SingleOrDefaultAsync(r => r.Code == normalizedCode, CancellationToken.None)
                     ?? throw new KeyNotFoundException("Комната не найдена.");
 
+                seed = room.GameSeed > 0 ? room.GameSeed : Random.Shared.Next(1000, 999999);
                 room.SelectionStatus = "selecting";
                 room.SelectionStartedBy = startedBy;
                 room.SelectionStartedAt = startedAt;

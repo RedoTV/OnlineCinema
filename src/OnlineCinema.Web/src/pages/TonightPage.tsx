@@ -6,7 +6,8 @@ import { Copy, Plus, Sparkle, Trash, Users } from '@phosphor-icons/react';
 import { toast } from 'sonner';
 import { cinemaApi, extractErrorMessage } from '../api/client';
 import { TonightMatchCard } from '../components/TonightMatchCard';
-import { TonightCuratingLoader } from '../components/TonightCuratingLoader';
+import { TonightCuratingStatus } from '../components/TonightCuratingStatus';
+import { TonightArcadeSection } from '../components/TonightArcadeSection';
 import { SegmentedTabs } from '../components/ui/SegmentedTabs';
 import { useAuth } from '../context/AuthContext';
 import type { TonightParticipant } from '../types/cinema';
@@ -24,8 +25,7 @@ export function TonightPage() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const [tab, setTab] = useState<'solo' | 'room'>('solo');
-  const [resultsReleased, setResultsReleased] = useState(true);
-  const isPlayingMiniGameRef = useRef(false);
+  const resultsRef = useRef<HTMLElement | null>(null);
 
   const [mood, setMood] = useState('');
   const [kind, setKind] = useState('');
@@ -66,19 +66,7 @@ export function TonightPage() {
         prompt: freePrompt.trim() || undefined,
         useAi,
       }),
-    onMutate: () => {
-      isPlayingMiniGameRef.current = false;
-      setResultsReleased(false);
-    },
-    onSuccess: () => {
-      if (!isPlayingMiniGameRef.current) {
-        setResultsReleased(true);
-      }
-    },
-    onError: (e) => {
-      setResultsReleased(true);
-      toast.error(extractErrorMessage(e));
-    },
+    onError: (e) => toast.error(extractErrorMessage(e)),
   });
 
   const createRoomMutation = useMutation({
@@ -493,23 +481,17 @@ export function TonightPage() {
           </div>
 
           <AnimatePresence mode="wait">
-            {mutation.isPending || (mutation.data && !resultsReleased) ? (
-              <TonightCuratingLoader
-                key="curating-loader"
+            {mutation.isPending ? (
+              <TonightCuratingStatus
+                key="curating-status"
                 useAi={useAi && Boolean(statusQuery.data?.aiConfigured)}
                 modelName={statusQuery.data?.aiModel}
                 promptPreview={freePrompt.trim() || undefined}
-                playerName={user?.displayName ?? participants[0]?.name}
-                isReady={Boolean(!mutation.isPending && mutation.data)}
-                readyCount={mutation.data?.length ?? 0}
-                onViewResults={() => setResultsReleased(true)}
-                onPlayingChange={(playing) => {
-                  isPlayingMiniGameRef.current = playing;
-                }}
               />
             ) : (
               mutation.data && (
                 <motion.section
+                  ref={resultsRef}
                   key="curating-results"
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
@@ -574,6 +556,16 @@ export function TonightPage() {
               )
             )}
           </AnimatePresence>
+
+          <TonightArcadeSection
+            playerName={user?.displayName ?? participants[0]?.name}
+            curatingBanner={{
+              isPending: mutation.isPending,
+              isReady: Boolean(!mutation.isPending && mutation.data),
+              readyCount: mutation.data?.length ?? 0,
+              onExitToResults: () => resultsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+            }}
+          />
         </>
       )}
     </div>
