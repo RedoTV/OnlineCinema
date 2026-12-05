@@ -47,9 +47,9 @@ JwtSettings__Issuer=OnlineCinema
 JwtSettings__Audience=OnlineCinemaUsers
 JwtSettings__ExpirationMinutes=10080
 
-ADMIN_USERNAME=
-ADMIN_EMAIL=
-ADMIN_PASSWORD=
+ADMIN_USERNAME=${ADMIN_USERNAME:-}
+ADMIN_EMAIL=${ADMIN_EMAIL:-}
+ADMIN_PASSWORD=${ADMIN_PASSWORD:-}
 
 KINO_LIVE_API=${KINO_KEY:-}
 KinoApi__BaseUrl=https://kinoapi.lampac.dev

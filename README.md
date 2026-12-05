@@ -13,7 +13,7 @@
 Предварительно требуется только установленный **Podman** (или **Docker** с Compose v2). Никакие администраторские логины или пароли не хранятся в репозитории.
 
 ```bash
-git clone https://github.com/RedoTV/OnlineCinema.git
+git clone -b v3/clean-slate https://github.com/RedoTV/OnlineCinema.git
 cd OnlineCinema
 KINO_LIVE_API="ваш_ключ_kinoapi" ./scripts/up.sh
 ```
@@ -21,7 +21,7 @@ KINO_LIVE_API="ваш_ключ_kinoapi" ./scripts/up.sh
 Скрипт [scripts/up.sh](./scripts/up.sh) сам:
 1. Создаст `.env` со случайными криптостойкими `POSTGRES_PASSWORD` и `JwtSettings__Secret`.
 2. Соберёт и запустит контейнеры PostgreSQL 17, шлюз потоков `media-source`, backend ASP.NET Core 10 и nginx frontend.
-3. При первом старте автоматически наполнит каталог (~450–500+ фильмов и сериалов при наличии `KINO_LIVE_API`), **20 демо-пользователей**, **12 редакционных статей**, **100+ комментариев**, оценки, закладки и органические просмотры по базе.
+3. При первом старте автоматически наполнит каталог (~450–500+ фильмов и сериалов при наличии `KINO_LIVE_API`), **20 демо-пользователей**, **13 редакционных статей**, **100+ комментариев**, оценки, закладки, таблицу лидеров и органические просмотры по базе.
 
 После запуска откройте:
 - **Сайт:** http://localhost:3000
@@ -34,8 +34,8 @@ KINO_LIVE_API="ваш_ключ_kinoapi" ./scripts/up.sh
 
 ```mermaid
 flowchart LR
-  Browser["React 19 + Vite 7 + Tailwind v4"] -->|HTTP :3000| Nginx["Nginx Reverse Proxy (:8080)"]
-  Nginx -->|/api, /scalar, /openapi| Api["ASP.NET Core 10 API (:8080)"]
+  Browser["React 19 + Vite 7 + Tailwind v4"] -->|HTTP / WebSocket :3000| Nginx["Nginx Reverse Proxy (:8080)"]
+  Nginx -->|/api, /api/hubs/tonight, /scalar, /openapi| Api["ASP.NET Core 10 API (:8080)"]
   Api -->|EF Core 10| Pg["PostgreSQL 17"]
   Api -->|Anti-DDoS + L1/L2 Cache| Kino["Kino API (kinoapi.lampac.dev)"]
   Api -->|Proxy + HMAC/SSRF Guard| Media["media-source (:18118)"]
@@ -43,9 +43,10 @@ flowchart LR
 
 ## Ключевые возможности
 
-- **Умный подбор «Кино на вечер» (`System.Numerics.Tensors`)**
+- **Умный подбор «Кино на вечер» (`System.Numerics.Tensors`) и совместные комнаты (SignalR)**
   - Использует `TensorPrimitives.CosineSimilarity` для векторного сопоставления жанровых предпочтений участников, настроения, оценок и длительности.
-  - Два прозрачных режима: **«Все выбранные вместе (И)»** (строгое совпадение всех выбранных жанров одновременно) и **«Умный компромисс (ИЛИ)»** для компаний до 5 человек в сольных подборках и совместных комнатах с приглашением по ссылке (`/tonight/room/:code`).
+  - Два прозрачных режима: **«Все выбранные вместе (И)»** (строгое совпадение всех выбранных жанров одновременно) и **«Умный компромисс (ИЛИ)»** для компаний до 5 человек в сольных подборках и совместных комнатах с приглашением по ссылке (`/tonight/room/:code`) и живой синхронизацией подбора через SignalR (`/api/hubs/tonight`).
+  - Встроенная аркада под формой подбора (всегда доступна + полноэкранный режим): **«Кино-Флэппи»** на Retina-векторном Canvas-движке (сольный и совместный режим в реальном времени) и **«Кино-блиц»**, а также общая таблица лидеров (`/leaderboard`).
 - **Гибридный каталог и подборки с бесконечным скроллом**
   - Плавная подгрузка по скроллу (`TanStack Query` + `IntersectionObserver`) во всех разделах: `/catalog`, `/collections` (Топ-250 фильмов/сериалов, Популярные, Аниме, Календарь релизов, Последние релизы), `/news`, `/library`.
   - Anti-DDoS слой: Polly v8 resilience, `TokenBucketRateLimiter`, Single-Flight дедупликация параллельных запросов, двухуровневое кеширование (L1 Memory + L2 PostgreSQL) и курсорная инкрементальная синхронизация `/api/v1/changes`.
@@ -95,8 +96,10 @@ OnlineCinema/
 │   └── init-env.sh            # Генератор .env со случайными секретами
 ├── containers/                # Конфиги Nginx и media-source
 ├── src/
-│   ├── OnlineCinema.Api/      # ASP.NET Core 10 backend, EF Core 10, Seeders
-│   └── OnlineCinema.Web/      # React 19, TypeScript, Tailwind CSS v4, Vite 7
+│   ├── OnlineCinema.Domain/         # Доменные сущности, перечисления, контракты сервисов и DTO
+│   ├── OnlineCinema.Infrastructure/ # EF Core 10, PostgreSQL, Kino API, SignalR/AI-сервисы и сидеры
+│   ├── OnlineCinema.Api/            # ASP.NET Core 10 контроллеры, Riok.Mapperly, SignalR-хабы
+│   └── OnlineCinema.Web/            # React 19, TypeScript, Tailwind CSS v4, Vite 7, Canvas-аркада
 └── tests/
     └── OnlineCinema.Api.Tests/# xUnit + SQLite интеграционные тесты
 ```
