@@ -18,18 +18,23 @@ import { useAuth } from '../context/AuthContext';
 import type { FlappyRivalState, RoomPlayerPresence } from '../hooks/useTonightRoomHub';
 import type { GameScoreResult } from '../types/cinema';
 import {
-  FLAPPY_BIRD_RADIUS,
   FLAPPY_BIRD_X,
-  FLAPPY_CEILING_Y,
-  FLAPPY_FLOOR_Y,
-  FLAPPY_HEIGHT,
-  FLAPPY_PIPE_WIDTH,
-  FLAPPY_WIDTH,
   createInitialFlappyState,
   flapBird,
   stepFlappyState,
   type FlappyGameState,
 } from '../utils/flappyEngine';
+import {
+  createVisualEffects,
+  renderFlappyFrame,
+  spawnCrashBurst,
+  spawnFlapBurst,
+  spawnPickupBurst,
+  spawnPipeScoreText,
+  spawnShieldBreak,
+  stepVisualEffects,
+  type FlappyVisualEffects,
+} from '../utils/flappyRenderer';
 
 export interface CuratingBannerState {
   isPending: boolean;
@@ -88,6 +93,7 @@ export function CinemaFlappyGame({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const stateRef = useRef<FlappyGameState>(createInitialFlappyState(seed));
+  const fxRef = useRef<FlappyVisualEffects>(createVisualEffects());
   const rivalsRef = useRef<FlappyRivalState[]>(rivals);
   const submittedRunRef = useRef(false);
   const onSendStateRef = useRef(onSendState);
@@ -158,9 +164,13 @@ export function CinemaFlappyGame({
   }, [isFullscreen]);
 
   const triggerFlap = useCallback(() => {
+    const now = performance.now();
     const prev = stateRef.current;
     if (prev.phase === 'dead') {
+      fxRef.current = createVisualEffects();
       const fresh = flapBird(createInitialFlappyState(seed));
+      fxRef.current.flapImpulseMs = now;
+      spawnFlapBurst(fxRef.current, FLAPPY_BIRD_X, fresh.birdY, playerColor);
       stateRef.current = fresh;
       submittedRunRef.current = false;
       setLastResult(null);
@@ -171,6 +181,8 @@ export function CinemaFlappyGame({
 
     const next = flapBird(prev);
     stateRef.current = next;
+    fxRef.current.flapImpulseMs = now;
+    spawnFlapBurst(fxRef.current, FLAPPY_BIRD_X, next.birdY, playerColor);
     if (prev.phase === 'ready') {
       onPlayingChangeRef.current?.(true);
     }
@@ -179,9 +191,9 @@ export function CinemaFlappyGame({
       score: next.score,
       coins: next.coins,
       hasShield: next.hasShield,
-      slowMo: performance.now() < next.slowMoUntilMs,
+      slowMo: now < next.slowMoUntilMs,
     });
-  }, [seed]);
+  }, [playerColor, seed]);
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
@@ -215,9 +227,27 @@ export function CinemaFlappyGame({
       prevTs = now;
 
       const cur = stateRef.current;
+      stepVisualEffects(fxRef.current, dtSec);
+
       if (cur.phase === 'playing') {
         const next = stepFlappyState(cur, dtSec, now);
         stateRef.current = next;
+
+        if (next.pipesPassed > cur.pipesPassed) {
+          spawnPipeScoreText(fxRef.current, FLAPPY_BIRD_X + 18, next.birdY - 22);
+        }
+
+        if (cur.hasShield && !next.hasShield) {
+          spawnShieldBreak(fxRef.current, FLAPPY_BIRD_X, next.birdY);
+        }
+
+        for (const np of next.pipes) {
+          if (!np.pickup || !np.pickupCollected) continue;
+          const prevPipe = cur.pipes.find((p) => p.index === np.index);
+          if (prevPipe && !prevPipe.pickupCollected) {
+            spawnPickupBurst(fxRef.current, FLAPPY_BIRD_X + 14, next.birdY - 6, np.pickup);
+          }
+        }
 
         const slowMo = now < next.slowMoUntilMs;
         if (
@@ -237,6 +267,7 @@ export function CinemaFlappyGame({
         }
 
         if (next.phase === 'dead') {
+          spawnCrashBurst(fxRef.current, FLAPPY_BIRD_X, next.birdY, playerColor);
           onPlayingChangeRef.current?.(false);
           onFinishRunRef.current?.(next.score);
           onSendStateRef.current?.(
@@ -270,7 +301,7 @@ export function CinemaFlappyGame({
         }
       }
 
-      drawCanvas(canvasRef.current, stateRef.current, rivalsRef.current, effectivePlayerName, playerColor, now);
+      renderFlappyFrame(canvasRef.current, stateRef.current, rivalsRef.current, fxRef.current, effectivePlayerName, playerColor, now);
       rafId = window.requestAnimationFrame(loop);
     };
 
@@ -466,201 +497,4 @@ export function CinemaFlappyGame({
       </div>
     </div>
   );
-}
-
-function drawCanvas(
-  canvas: HTMLCanvasElement | null,
-  state: FlappyGameState,
-  rivals: FlappyRivalState[],
-  playerName: string,
-  playerColor: string,
-  nowMs: number,
-) {
-  if (!canvas) return;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const targetW = FLAPPY_WIDTH * dpr;
-  const targetH = FLAPPY_HEIGHT * dpr;
-  if (canvas.width !== targetW || canvas.height !== targetH) {
-    canvas.width = targetW;
-    canvas.height = targetH;
-  }
-
-  ctx.save();
-  ctx.scale(dpr, dpr);
-
-  ctx.fillStyle = '#F8F7F4';
-  ctx.fillRect(0, 0, FLAPPY_WIDTH, FLAPPY_HEIGHT);
-
-  ctx.strokeStyle = 'rgba(20, 19, 17, 0.04)';
-  ctx.lineWidth = 1;
-  const gridOffset = -(state.distanceX * 0.25) % 48;
-  for (let x = gridOffset; x < FLAPPY_WIDTH; x += 48) {
-    ctx.beginPath();
-    ctx.moveTo(x, FLAPPY_CEILING_Y);
-    ctx.lineTo(x, FLAPPY_FLOOR_Y);
-    ctx.stroke();
-  }
-
-  if (nowMs < state.slowMoUntilMs) {
-    ctx.fillStyle = 'rgba(29, 78, 216, 0.05)';
-    ctx.fillRect(0, FLAPPY_CEILING_Y, FLAPPY_WIDTH, FLAPPY_FLOOR_Y - FLAPPY_CEILING_Y);
-  }
-
-  for (const pipe of state.pipes) {
-    const topH = Math.max(0, pipe.gapY - pipe.gapHeight / 2 - FLAPPY_CEILING_Y);
-    const botY = pipe.gapY + pipe.gapHeight / 2;
-    const botH = Math.max(0, FLAPPY_FLOOR_Y - botY);
-
-    ctx.fillStyle = '#141311';
-    ctx.fillRect(pipe.x, FLAPPY_CEILING_Y, FLAPPY_PIPE_WIDTH, topH);
-    ctx.fillRect(pipe.x, botY, FLAPPY_PIPE_WIDTH, botH);
-
-    ctx.fillStyle = '#C83E2B';
-    if (topH > 6) ctx.fillRect(pipe.x - 2, FLAPPY_CEILING_Y + topH - 6, FLAPPY_PIPE_WIDTH + 4, 6);
-    if (botH > 6) ctx.fillRect(pipe.x - 2, botY, FLAPPY_PIPE_WIDTH + 4, 6);
-
-    if (pipe.pickup && !pipe.pickupCollected) {
-      const px = pipe.x + FLAPPY_PIPE_WIDTH / 2;
-      const py = pipe.gapY + pipe.pickupOffsetY + Math.sin(nowMs / 210 + pipe.index) * 3;
-      drawPickup(ctx, pipe.pickup, px, py);
-    }
-  }
-
-  for (const rival of rivals) {
-    const relX = Math.max(24, Math.min(FLAPPY_WIDTH - 24, FLAPPY_BIRD_X + (rival.distanceX - state.distanceX)));
-    ctx.save();
-    ctx.globalAlpha = rival.alive ? 0.68 : 0.3;
-    drawBird(ctx, relX, rival.y, rival.velocityY, rival.color, rival.hasShield, false);
-
-    ctx.font = '600 10px sans-serif';
-    const tag = `${rival.playerName} · ${rival.score}`;
-    const tw = ctx.measureText(tag).width + 10;
-    ctx.fillStyle = 'rgba(20, 19, 17, 0.78)';
-    ctx.beginPath();
-    ctx.roundRect(relX - tw / 2, Math.max(FLAPPY_CEILING_Y + 2, rival.y - 30), tw, 15, 6);
-    ctx.fill();
-    ctx.fillStyle = '#FFFFFF';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(tag, relX, Math.max(FLAPPY_CEILING_Y + 9.5, rival.y - 22.5));
-    ctx.restore();
-  }
-
-  const blinking = nowMs < state.invulnerableUntilMs && Math.floor(nowMs / 90) % 2 === 0;
-  drawBird(ctx, FLAPPY_BIRD_X, state.birdY, state.velocityY, playerColor, state.hasShield, blinking);
-  if (rivals.length > 0) {
-    ctx.font = '700 10px sans-serif';
-    ctx.fillStyle = '#141311';
-    ctx.textAlign = 'center';
-    ctx.fillText(playerName, FLAPPY_BIRD_X, Math.max(FLAPPY_CEILING_Y + 12, state.birdY - 20));
-  }
-
-  drawFilmStrip(ctx, 0, FLAPPY_CEILING_Y, state.distanceX);
-  drawFilmStrip(ctx, FLAPPY_FLOOR_Y, FLAPPY_HEIGHT - FLAPPY_FLOOR_Y, state.distanceX);
-
-  ctx.restore();
-}
-
-function drawFilmStrip(ctx: CanvasRenderingContext2D, y: number, height: number, distanceX: number) {
-  ctx.fillStyle = '#141311';
-  ctx.fillRect(0, y, FLAPPY_WIDTH, height);
-  ctx.fillStyle = '#F8F7F4';
-  const offset = -(distanceX % 24);
-  for (let x = offset; x < FLAPPY_WIDTH + 24; x += 24) {
-    ctx.fillRect(x, y + 4, 11, Math.max(4, height - 8));
-  }
-}
-
-function drawPickup(ctx: CanvasRenderingContext2D, kind: 'coin' | 'shield' | 'slowmo', x: number, y: number) {
-  ctx.save();
-  ctx.translate(x, y);
-  if (kind === 'coin') {
-    ctx.fillStyle = '#D97706';
-    ctx.beginPath();
-    ctx.roundRect(-9, -6, 18, 12, 3);
-    ctx.fill();
-    ctx.fillStyle = '#FEF3C7';
-    ctx.font = 'bold 9px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('+3', 0, 0.5);
-  } else if (kind === 'shield') {
-    ctx.fillStyle = '#0F766E';
-    ctx.beginPath();
-    ctx.arc(0, 0, 10, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = 'bold 9px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('Щ', 0, 0.5);
-  } else {
-    ctx.fillStyle = '#1D4ED8';
-    ctx.beginPath();
-    ctx.arc(0, 0, 10, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = 'bold 9px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('⏱', 0, 0.5);
-  }
-  ctx.restore();
-}
-
-function drawBird(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  velocityY: number,
-  color: string,
-  hasShield: boolean,
-  blinking: boolean,
-) {
-  ctx.save();
-  ctx.translate(x, y);
-  if (blinking) ctx.globalAlpha = 0.45;
-
-  const angle = Math.max(-0.45, Math.min(0.65, velocityY / 420));
-  ctx.rotate(angle);
-
-  if (hasShield) {
-    ctx.strokeStyle = '#0F766E';
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.arc(0, 0, FLAPPY_BIRD_RADIUS + 4, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-
-  ctx.fillStyle = color;
-  ctx.beginPath();
-  ctx.ellipse(0, 0, FLAPPY_BIRD_RADIUS + 1, FLAPPY_BIRD_RADIUS - 1, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.fillStyle = 'rgba(255,255,255,0.86)';
-  ctx.beginPath();
-  ctx.ellipse(-3, 2 + (velocityY < 0 ? 2 : -1), 6, 4, -0.25, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.fillStyle = '#FFFFFF';
-  ctx.beginPath();
-  ctx.arc(6, -4, 4, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#141311';
-  ctx.beginPath();
-  ctx.arc(7.2, -4, 1.8, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.fillStyle = '#F59E0B';
-  ctx.beginPath();
-  ctx.moveTo(FLAPPY_BIRD_RADIUS, -2);
-  ctx.lineTo(FLAPPY_BIRD_RADIUS + 6, 1.5);
-  ctx.lineTo(FLAPPY_BIRD_RADIUS, 4);
-  ctx.closePath();
-  ctx.fill();
-
-  ctx.restore();
 }
