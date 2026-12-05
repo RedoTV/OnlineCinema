@@ -282,7 +282,7 @@ export function TonightPage() {
                     <span>AI-куратор</span>
                     {statusQuery.data?.aiConfigured && (
                       <span className="rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] font-medium normal-case tracking-normal text-[var(--accent-hover)]">
-                        Нейросеть активна
+                        Нейросеть активна{statusQuery.data.aiModel ? ` · ${statusQuery.data.aiModel}` : ''}
                       </span>
                     )}
                   </div>
@@ -307,16 +307,22 @@ export function TonightPage() {
                 rows={2}
                 value={freePrompt}
                 onChange={(e) => setFreePrompt(e.target.value)}
+                onKeyDown={(e) => {
+                  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !mutation.isPending) {
+                    e.preventDefault();
+                    mutation.mutate();
+                  }
+                }}
                 aria-label="Свободный запрос для AI-куратора"
-                placeholder="Например: лёгкая фантастика о путешествиях во времени на вечер с девушкой, без жестокости и затянутых диалогов…"
+                placeholder="Например: аниме про суперсильного героя или лёгкая фантастика о путешествиях во времени…"
                 className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2 text-sm resize-y"
               />
 
               <div className="flex flex-wrap gap-1.5">
                 {[
+                  'Аниме про суперсильного героя, побеждающего одним ударом',
                   'Уютное путешествие во времени с юмором',
                   'Напряжённый детектив с неожиданной развязкой',
-                  'Умная драма на один вечер после работы',
                 ].map((example) => (
                   <button
                     key={example}
@@ -480,15 +486,31 @@ export function TonightPage() {
           {mutation.data && (
             <section className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="font-editorial text-2xl font-semibold">
-                  {mutation.data.length > 0 ? 'Подходящие варианты на вечер' : 'Совпадений не найдено'}
-                </h2>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <h2 className="font-editorial text-2xl font-semibold">
+                    {mutation.data.length > 0 ? 'Подходящие варианты на вечер' : 'Совпадений не найдено'}
+                  </h2>
+                  {mutation.data.some((r) => r.usedAi) && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-soft)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--accent-hover)]">
+                      <Sparkle size={12} weight="fill" /> Подобрано AI-куратором
+                    </span>
+                  )}
+                </div>
                 {mutation.data.length > 0 && (
                   <span className="text-xs text-[var(--ink-muted)] tabular-nums">
                     Найдено вариантов: {mutation.data.length}
                   </span>
                 )}
               </div>
+
+              {useAi &&
+                freePrompt.trim().length > 0 &&
+                statusQuery.data?.aiConfigured &&
+                !mutation.data.some((r) => r.usedAi) && (
+                  <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-4 py-3 text-xs text-[var(--ink-secondary)]">
+                    Нейросеть не успела ответить или выбранная модель недоступна — показан локальный подбор. Проверьте модель в админке.
+                  </div>
+                )}
 
               {genreMatchMode === 'all' &&
                 mutation.data.length > 0 &&

@@ -210,6 +210,13 @@ export function AdminAiSettingsPanel() {
               <p className="mt-1 text-[11px] text-[var(--ink-muted)]">
                 Используется автоматически, если основная модель вернула ошибку или пустой подбор.
               </p>
+              {current.primaryModel.trim() !== '' &&
+                current.fallbackModel.trim() !== '' &&
+                current.primaryModel.trim().toLowerCase() === current.fallbackModel.trim().toLowerCase() && (
+                  <p className="mt-1 text-[11px] text-[var(--accent-hover)]">
+                    Резервная модель совпадает с основной — выберите другую быструю модель (например, gpt-4o-mini или gemini-2.5-flash) для страховки при таймаутах.
+                  </p>
+                )}
             </div>
           </div>
 

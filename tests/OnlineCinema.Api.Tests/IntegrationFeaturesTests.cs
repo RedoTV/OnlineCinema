@@ -89,7 +89,7 @@ internal sealed class FakeKinoApiClient : IKinoApiClient
         Task.FromResult(new KinoFiltersData([], [], []));
 }
 
-internal sealed class FakeAiCuratorClient(List<AiCuratedPick> response) : IAiCuratorClient
+internal sealed class FakeAiCuratorClient(List<AiCuratedPick> response, AiPromptAnalysis? analysis = null) : IAiCuratorClient
 {
     public bool IsConfigured => true;
     public string ActiveModel => "fake-model";
@@ -101,6 +101,8 @@ internal sealed class FakeAiCuratorClient(List<AiCuratedPick> response) : IAiCur
         Task.FromResult<List<AiModelOption>>([new AiModelOption("fake-model", "test", true)]);
     public Task<AiTestResult> TestModelAsync(string? modelOverride, CancellationToken ct = default) =>
         Task.FromResult(new AiTestResult(true, modelOverride ?? "fake-model", 10, "OK"));
+    public Task<AiPromptAnalysis?> AnalyzePromptAsync(string prompt, TonightRequest request, CancellationToken ct) =>
+        Task.FromResult(analysis);
     public Task<List<AiCuratedPick>> CurateAsync(
         string? prompt, TonightRequest request, IReadOnlyList<TonightCandidateDto> candidates, CancellationToken ct) =>
         Task.FromResult(response);
@@ -484,5 +486,37 @@ public sealed class IntegrationFeaturesTests : IDisposable
         var reloadedSettings = await reloadedService.GetSettingsAsync();
         Assert.Equal("gpt-4o-mini", reloadedSettings.PrimaryModel);
         Assert.Equal("qwen3.8-flash", reloadedSettings.FallbackModel);
+
+        // 6. AI Intent Detective & live Kino API discovery surface prompt matches even past strict defaults
+        var parsedAnalysis = AiRecommendationService.ParsePromptAnalysisJson(
+            "<think>checking</think>\n```json\n{\"recommendations\":[{\"titleRu\":\"Ванпанчмен\",\"titleOriginal\":\"One-Punch Man\",\"pitch\":\"Про супергероя с одним ударом\",\"exact\":true}],\"keywords\":[\"ванпанчмен\",\"сайтама\"],\"genres\":[\"боевик\",\"комедия\"],\"kind\":\"series\"}\n```");
+        Assert.NotNull(parsedAnalysis);
+        var firstRec = Assert.Single(parsedAnalysis!.Recommendations);
+        Assert.Equal("Ванпанчмен", firstRec.TitleRu);
+        Assert.Equal("series", parsedAnalysis.Kind);
+
+        bothGenres.RuntimeMinutes = 116;
+        await _db.SaveChangesAsync();
+
+        var detectiveAi = new FakeAiCuratorClient(
+            [],
+            new AiPromptAnalysis(
+                [
+                    new AiPromptRecommendation("Назад в будущее", "Back to the Future", "Культовая комедия про машину времени.", true),
+                    new AiPromptRecommendation("Бойцовский клуб", "Fight Club", "Психологический триллер про подпольный клуб.", true)
+                ],
+                ["время", "клуб"],
+                ["фантастика", "триллер"],
+                "movie"));
+        var detectiveTonight = new TonightService(_db, detectiveAi, new FakeKinoApiClient());
+        var detectivePicks = await detectiveTonight.RecommendAsync(
+            new TonightRequest(null, null, 60, null, null, 9.0m, true,
+                [new TonightParticipant("Вы", [], [])], "all", "про школьника и машину времени", true),
+            null, CancellationToken.None);
+
+        Assert.True(detectivePicks.Count >= 2);
+        Assert.Equal("Назад в будущее", detectivePicks[0].Title.TitleRu);
+        Assert.True(detectivePicks[0].UsedAi);
+        Assert.Contains(detectivePicks, p => p.Title.LocalId is null && p.Title.TitleRu == "Бойцовский клуб" && p.UsedAi);
     }
 }

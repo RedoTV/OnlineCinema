@@ -58,7 +58,7 @@ FRONTEND_URL=http://localhost:3000
 AI_API_BASE_URL=
 AI_API_KEY=
 AI_MODEL=gemini-2.5-flash
-AI_FALLBACK_MODEL=deepseek-v4.1-flash-1017
+AI_FALLBACK_MODEL=gpt-4o-mini
 EOF
 
 chmod 600 .env

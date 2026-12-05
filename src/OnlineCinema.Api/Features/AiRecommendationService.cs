@@ -25,6 +25,14 @@ public sealed record AiModelOption(string Id, string? OwnedBy, bool Recommended)
 
 public sealed record AiTestResult(bool Success, string Model, long LatencyMs, string Message);
 
+public sealed record AiPromptRecommendation(string TitleRu, string? TitleOriginal, string Pitch, bool Exact);
+
+public sealed record AiPromptAnalysis(
+    List<AiPromptRecommendation> Recommendations,
+    List<string> Keywords,
+    List<string> Genres,
+    string? Kind);
+
 public interface IAiCuratorClient
 {
     bool IsConfigured { get; }
@@ -33,6 +41,7 @@ public interface IAiCuratorClient
     Task<AiRuntimeSettings> UpdateSettingsAsync(bool enabled, string primaryModel, string? fallbackModel, CancellationToken ct = default);
     Task<List<AiModelOption>> ListAvailableModelsAsync(bool forceRefresh = false, CancellationToken ct = default);
     Task<AiTestResult> TestModelAsync(string? modelOverride, CancellationToken ct = default);
+    Task<AiPromptAnalysis?> AnalyzePromptAsync(string prompt, TonightRequest request, CancellationToken ct);
     Task<List<AiCuratedPick>> CurateAsync(
         string? prompt,
         TonightRequest request,
@@ -58,10 +67,8 @@ public sealed partial class AiRecommendationService(
     {
         "gemini-2.5-flash",
         "gpt-4o-mini",
+        "claude-opus-4-6",
         "deepseek-v4.1-flash-1017",
-        "deepseek-chat",
-        "qwen3.8-flash",
-        "claude-3-5-haiku",
         "gemini-2.5-pro",
         "gemini-2.0-flash"
     };
@@ -79,7 +86,7 @@ public sealed partial class AiRecommendationService(
         ? "gemini-2.5-flash"
         : configuration["AI_MODEL"]!.Trim();
     private readonly string _defaultFallbackModel = string.IsNullOrWhiteSpace(configuration["AI_FALLBACK_MODEL"])
-        ? "deepseek-v4.1-flash-1017"
+        ? "gpt-4o-mini"
         : configuration["AI_FALLBACK_MODEL"]!.Trim();
 
     public bool IsConfigured => !string.IsNullOrWhiteSpace(_baseUrl) && !string.IsNullOrWhiteSpace(_apiKey);
@@ -291,6 +298,64 @@ public sealed partial class AiRecommendationService(
         }
     }
 
+    public async Task<AiPromptAnalysis?> AnalyzePromptAsync(string prompt, TonightRequest request, CancellationToken ct)
+    {
+        var settings = await GetSettingsAsync(ct);
+        if (!settings.Configured || !settings.Enabled || string.IsNullOrWhiteSpace(prompt))
+            return null;
+
+        var participantsSummary = request.Participants
+            .Where(p => p.PreferredGenres.Count > 0 || p.ExcludedGenres.Count > 0)
+            .Select(p => $"{p.Name}: любит [{string.Join(", ", p.PreferredGenres)}], исключил [{string.Join(", ", p.ExcludedGenres)}]")
+            .ToList();
+
+        var userPayload = JsonSerializer.Serialize(new
+        {
+            prompt = prompt.Trim(),
+            mood = string.IsNullOrWhiteSpace(request.Mood) ? null : request.Mood,
+            kind = string.IsNullOrWhiteSpace(request.Kind) ? null : request.Kind,
+            participants = participantsSummary
+        });
+
+        const string systemPrompt = """
+            Ты киновед-энциклопедист онлайн-кинотеатра «Ракурс».
+            По описанию пользователя (сюжет, персонаж, внешность, костюм, мем, атмосфера, сленг) определи конкретные фильмы, сериалы или аниме.
+            Верни СТРОГО валидный JSON без пояснений:
+            {"recommendations":[{"titleRu":"Русское название (как на Кинопоиске)","titleOriginal":"Original Title or Romaji","pitch":"1 короткое живое предложение на русском, почему это идеально подходит под описание","exact":true}],"keywords":["ключевое слово"],"genres":["жанр на русском"],"kind":"movie"|"series"|null}
+            Правила:
+            1) 4-8 вариантов в recommendations, от самого точного совпадения (exact:true) к ближайшим аналогам (exact:false).
+            2) Например: «лысый мужик сносит за один удар» -> Ванпанчмен (One-Punch Man); «человек как паук в красно-синем» -> фильмы/мультфильмы Человек-паук.
+            3) keywords: 3-6 ключевых слов для поиска по названию и описанию. genres: 1-3 жанра на русском (строчными буквами: боевик, комедия, фантастика, мультфильм, аниме, драма, детектив, приключения, фэнтези, триллер).
+            """;
+
+        foreach (var model in BuildModelChain(settings))
+        {
+            var (content, finishReason) = await SendChatCompletionAsync(
+                model, 0.25, 2000, 18, systemPrompt, userPayload, ct);
+
+            if (string.IsNullOrWhiteSpace(content))
+                continue;
+
+            var parsed = ParsePromptAnalysisJson(content);
+            if (parsed is not null && (parsed.Recommendations.Count > 0 || parsed.Keywords.Count > 0))
+            {
+                if (!string.Equals(model, settings.PrimaryModel, StringComparison.OrdinalIgnoreCase))
+                {
+                    logger.LogWarning(
+                        "AI curator AnalyzePromptAsync succeeded on fallback model {FallbackModel} (primary was {PrimaryModel})",
+                        model, settings.PrimaryModel);
+                }
+                return parsed;
+            }
+
+            logger.LogWarning(
+                "AI curator AnalyzePromptAsync model {Model} produced empty analysis (finish_reason={FinishReason}, contentLength={Length})",
+                model, finishReason ?? "unknown", content.Length);
+        }
+
+        return null;
+    }
+
     public async Task<List<AiCuratedPick>> CurateAsync(
         string? prompt,
         TonightRequest request,
@@ -346,28 +411,73 @@ public sealed partial class AiRecommendationService(
             3) boost должен быть целым числом от -5 до 10. Без markdown-комментариев до или после JSON.
             """;
 
-        var picks = await TryCompleteAsync(settings.PrimaryModel, systemPrompt, userPayload, validIds, ct);
-        if (picks.Count == 0
-            && !string.IsNullOrWhiteSpace(settings.FallbackModel)
-            && !string.Equals(settings.FallbackModel, settings.PrimaryModel, StringComparison.OrdinalIgnoreCase))
+        foreach (var model in BuildModelChain(settings))
         {
-            picks = await TryCompleteAsync(settings.FallbackModel, systemPrompt, userPayload, validIds, ct);
+            var (content, finishReason) = await SendChatCompletionAsync(
+                model, 0.4, 2500, 18, systemPrompt, userPayload, ct);
+
+            if (string.IsNullOrWhiteSpace(content))
+                continue;
+
+            var picks = ParsePicksJson(content, validIds);
+            if (picks.Count > 0)
+            {
+                if (!string.Equals(model, settings.PrimaryModel, StringComparison.OrdinalIgnoreCase))
+                {
+                    logger.LogWarning(
+                        "AI curator CurateAsync succeeded on fallback model {FallbackModel} (primary was {PrimaryModel})",
+                        model, settings.PrimaryModel);
+                }
+                return picks;
+            }
+
+            logger.LogWarning(
+                "AI curator model {Model} produced 0 picks (finish_reason={FinishReason}, contentLength={Length})",
+                model, finishReason ?? "unknown", content.Length);
         }
 
-        return picks;
+        return [];
     }
 
-    private async Task<List<AiCuratedPick>> TryCompleteAsync(
+    private List<string> BuildModelChain(AiRuntimeSettings settings)
+    {
+        var chain = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        void AddIfValid(string? model)
+        {
+            var trimmed = model?.Trim();
+            if (!string.IsNullOrWhiteSpace(trimmed) && seen.Add(trimmed))
+                chain.Add(trimmed);
+        }
+
+        AddIfValid(settings.PrimaryModel);
+        AddIfValid(settings.FallbackModel);
+
+        // Automatic fast safety-net fallback when user configured only a single slow/unstable model
+        if (chain.Count <= 1)
+        {
+            AddIfValid(_defaultFallbackModel);
+            AddIfValid("gpt-4o-mini");
+            AddIfValid("gemini-2.5-flash");
+        }
+
+        return chain;
+    }
+
+    private async Task<(string? Content, string? FinishReason)> SendChatCompletionAsync(
         string model,
+        double temperature,
+        int maxTokens,
+        int timeoutSeconds,
         string systemPrompt,
         string userPayload,
-        HashSet<int> validIds,
         CancellationToken ct)
     {
         try
         {
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeoutCts.CancelAfter(TimeSpan.FromSeconds(22));
+            timeoutCts.CancelAfter(TimeSpan.FromSeconds(timeoutSeconds));
 
             using var req = new HttpRequestMessage(HttpMethod.Post, $"{_baseUrl}/chat/completions");
             req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _apiKey);
@@ -375,8 +485,8 @@ public sealed partial class AiRecommendationService(
                 JsonSerializer.Serialize(new
                 {
                     model,
-                    temperature = 0.4,
-                    max_tokens = 2500,
+                    temperature,
+                    max_tokens = maxTokens,
                     messages = new[]
                     {
                         new { role = "system", content = systemPrompt },
@@ -390,51 +500,87 @@ public sealed partial class AiRecommendationService(
             if (!resp.IsSuccessStatusCode)
             {
                 logger.LogWarning("AI curator model {Model} returned HTTP {Status}", model, (int)resp.StatusCode);
-                return [];
+                return (null, null);
             }
 
             var raw = await resp.Content.ReadAsStringAsync(timeoutCts.Token);
             var root = JsonNode.Parse(raw);
             var choice = root?["choices"]?[0];
             var content = choice?["message"]?["content"]?.GetValue<string>();
-            if (string.IsNullOrWhiteSpace(content)) return [];
-
-            var picks = ParsePicksJson(content, validIds);
-            if (picks.Count == 0)
-            {
-                var finishReason = choice?["finish_reason"]?.ToString();
-                logger.LogWarning(
-                    "AI curator model {Model} produced 0 picks (finish_reason={FinishReason}, contentLength={Length})",
-                    model,
-                    finishReason ?? "unknown",
-                    content.Length);
-            }
-            return picks;
+            var finishReason = choice?["finish_reason"]?.ToString();
+            return (content, finishReason);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             logger.LogWarning(ex, "AI curator request failed on model {Model}", model);
-            return [];
+            return (null, null);
+        }
+    }
+
+    public static AiPromptAnalysis? ParsePromptAnalysisJson(string content)
+    {
+        var jsonSlice = ExtractJsonObjectSlice(content);
+        if (jsonSlice is null) return null;
+
+        try
+        {
+            var parsed = JsonNode.Parse(jsonSlice);
+            if (parsed is not JsonObject rootObj) return null;
+
+            var recommendations = new List<AiPromptRecommendation>();
+            if (rootObj["recommendations"] is JsonArray recArr)
+            {
+                foreach (var item in recArr)
+                {
+                    if (item is not JsonObject obj) continue;
+                    var titleRu = (obj["titleRu"]?.GetValue<string>() ?? string.Empty).Trim();
+                    var titleOriginal = obj["titleOriginal"]?.GetValue<string>()?.Trim();
+                    if (string.IsNullOrWhiteSpace(titleRu) && string.IsNullOrWhiteSpace(titleOriginal))
+                        continue;
+
+                    if (string.IsNullOrWhiteSpace(titleRu))
+                        titleRu = titleOriginal!;
+
+                    var pitch = (obj["pitch"]?.GetValue<string>() ?? string.Empty).Trim();
+                    if (pitch.Length > 240) pitch = pitch[..237].TrimEnd() + "…";
+
+                    var exact = true;
+                    if (obj["exact"] is JsonValue ev)
+                    {
+                        if (ev.TryGetValue<bool>(out var b)) exact = b;
+                        else if (ev.TryGetValue<string>(out var s) && bool.TryParse(s, out var bs)) exact = bs;
+                    }
+
+                    recommendations.Add(new AiPromptRecommendation(
+                        titleRu,
+                        string.IsNullOrWhiteSpace(titleOriginal) ? null : titleOriginal,
+                        pitch,
+                        exact));
+                }
+            }
+
+            var keywords = ReadStringArray(rootObj["keywords"], 8);
+            var genres = ReadStringArray(rootObj["genres"], 5)
+                .Select(g => g.ToLowerInvariant())
+                .Distinct()
+                .ToList();
+
+            var rawKind = rootObj["kind"]?.GetValue<string>()?.Trim().ToLowerInvariant();
+            string? kind = rawKind is "movie" or "series" ? rawKind : null;
+
+            return new AiPromptAnalysis(recommendations, keywords, genres, kind);
+        }
+        catch
+        {
+            return null;
         }
     }
 
     public static List<AiCuratedPick> ParsePicksJson(string content, HashSet<int> validIds)
     {
-        var cleaned = ThinkBlockRegex().Replace(content, string.Empty).Trim();
-        if (cleaned.StartsWith("```", StringComparison.Ordinal))
-        {
-            var firstNl = cleaned.IndexOf('\n');
-            if (firstNl >= 0) cleaned = cleaned[(firstNl + 1)..];
-            var lastFence = cleaned.LastIndexOf("```", StringComparison.Ordinal);
-            if (lastFence >= 0) cleaned = cleaned[..lastFence];
-            cleaned = cleaned.Trim();
-        }
+        var jsonSlice = ExtractJsonObjectSlice(content);
+        if (jsonSlice is null) return [];
 
-        var startIdx = cleaned.IndexOf('{');
-        var endIdx = cleaned.LastIndexOf('}');
-        if (startIdx < 0 || endIdx <= startIdx) return [];
-
-        var jsonSlice = cleaned[startIdx..(endIdx + 1)];
         try
         {
             var parsed = JsonNode.Parse(jsonSlice);
@@ -464,6 +610,38 @@ public sealed partial class AiRecommendationService(
         {
             return [];
         }
+    }
+
+    private static string? ExtractJsonObjectSlice(string content)
+    {
+        var cleaned = ThinkBlockRegex().Replace(content, string.Empty).Trim();
+        if (cleaned.StartsWith("```", StringComparison.Ordinal))
+        {
+            var firstNl = cleaned.IndexOf('\n');
+            if (firstNl >= 0) cleaned = cleaned[(firstNl + 1)..];
+            var lastFence = cleaned.LastIndexOf("```", StringComparison.Ordinal);
+            if (lastFence >= 0) cleaned = cleaned[..lastFence];
+            cleaned = cleaned.Trim();
+        }
+
+        var startIdx = cleaned.IndexOf('{');
+        var endIdx = cleaned.LastIndexOf('}');
+        if (startIdx < 0 || endIdx <= startIdx) return null;
+        return cleaned[startIdx..(endIdx + 1)];
+    }
+
+    private static List<string> ReadStringArray(JsonNode? node, int maxItems)
+    {
+        if (node is not JsonArray arr) return [];
+        var list = new List<string>();
+        foreach (var item in arr)
+        {
+            var val = item?.GetValue<string>()?.Trim();
+            if (!string.IsNullOrWhiteSpace(val))
+                list.Add(val);
+            if (list.Count >= maxItems) break;
+        }
+        return list;
     }
 
     private static bool TryReadInt(JsonNode? node, out int value)

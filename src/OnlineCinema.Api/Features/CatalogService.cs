@@ -1132,6 +1132,32 @@ public sealed class CatalogService(
         return items.Select(t => ToSummary(t, myStatuses.TryGetValue(t.Id, out var st) ? st : null)).ToList();
     }
 
+    public static TitleSummaryDto FromKinoCard(KinoTitleCard c) => new(
+        null,
+        c.TmdbId,
+        c.KinopoiskId,
+        c.ImdbId,
+        c.Kind == TitleKind.Series ? "series" : "movie",
+        "kinoapi",
+        c.TitleRu,
+        c.TitleOriginal,
+        c.ShortDescription,
+        c.ReleaseYear,
+        c.RuntimeMinutes,
+        c.AgeRating,
+        MediaUrlHelper.ToDisplayUrl(c.PosterUrl),
+        MediaUrlHelper.ToDisplayUrl(c.BackdropUrl),
+        c.KinopoiskRating,
+        c.ImdbRating,
+        0m,
+        0,
+        0,
+        c.Genres,
+        c.Countries,
+        false,
+        false,
+        null);
+
     public static TitleSummaryDto ToSummary(Title t, string? myStatus = null) => new(
         t.Id,
         t.TmdbId,

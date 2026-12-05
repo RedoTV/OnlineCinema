@@ -1,13 +1,41 @@
-import { Link } from 'react-router-dom';
+import { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { toast } from 'sonner';
+import { cinemaApi, extractErrorMessage } from '../api/client';
 import { PosterImage } from './PosterImage';
 import type { TonightCandidate } from '../types/cinema';
 
 export function TonightMatchCard({ pick }: { pick: TonightCandidate }) {
+  const navigate = useNavigate();
+  const [opening, setOpening] = useState(false);
+
   const t = pick.title;
   const rating = t.kinopoiskRating ?? t.imdbRating ?? (t.localRatingCount > 0 ? t.localRatingAvg : null);
   const matched = pick.matchedGenres ?? [];
   const missing = pick.missingGenres ?? [];
-  const isStrictFullMatch = pick.isExactMatch !== false && missing.length === 0;
+  const isStrictFullMatch = (pick.isExactMatch !== false && missing.length === 0 && matched.length > 0)
+    || (Boolean(pick.usedAi) && pick.isExactMatch !== false);
+
+  const externalSource = t.tmdbId ? 'tmdb' : t.kinopoiskId ? 'kinopoisk' : t.imdbId ? 'imdb' : null;
+  const externalId = t.tmdbId?.toString() ?? t.kinopoiskId?.toString() ?? t.imdbId ?? null;
+  const canOpenExternal = !t.localId && Boolean(externalSource && externalId);
+
+  async function handleOpenExternal() {
+    if (opening || !externalSource || !externalId) return;
+    setOpening(true);
+    try {
+      const detail = await cinemaApi.materializeTitle({
+        source: externalSource,
+        externalId,
+        kind: t.kind,
+      });
+      navigate(`/title/${detail.id}`);
+    } catch (e) {
+      toast.error(extractErrorMessage(e, 'Не удалось открыть карточку тайтла'));
+    } finally {
+      setOpening(false);
+    }
+  }
 
   const posterBox = (
     <div className="poster-frame w-24 sm:w-28 aspect-[2/3] shrink-0">
@@ -25,21 +53,42 @@ export function TonightMatchCard({ pick }: { pick: TonightCandidate }) {
 
   return (
     <div className="surface-card p-4 sm:p-5 flex gap-4 sm:gap-5 items-start">
-      {t.localId ? <Link to={`/title/${t.localId}`}>{posterBox}</Link> : posterBox}
+      {t.localId ? (
+        <Link to={`/title/${t.localId}`}>{posterBox}</Link>
+      ) : canOpenExternal ? (
+        <button
+          type="button"
+          onClick={handleOpenExternal}
+          disabled={opening}
+          className="text-left cursor-pointer disabled:opacity-60"
+          aria-label={`Открыть ${t.titleRu}`}
+        >
+          {posterBox}
+        </button>
+      ) : (
+        posterBox
+      )}
 
       <div className="min-w-0 flex-1 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span
-            className="inline-flex items-center rounded-lg px-2.5 py-1 text-xs font-semibold tabular-nums"
-            style={{
-              backgroundColor: isStrictFullMatch && matched.length > 0 ? 'rgba(30, 126, 52, 0.11)' : 'var(--accent-soft)',
-              color: isStrictFullMatch && matched.length > 0 ? 'var(--rating-kp)' : 'var(--accent)',
-            }}
-          >
-            {isStrictFullMatch && matched.length > 0
-              ? `Точное совпадение · ${pick.matchScore}%`
-              : `Сходство ${pick.matchScore}%`}
-          </span>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span
+              className="inline-flex items-center rounded-lg px-2.5 py-1 text-xs font-semibold tabular-nums"
+              style={{
+                backgroundColor: isStrictFullMatch ? 'rgba(30, 126, 52, 0.11)' : 'var(--accent-soft)',
+                color: isStrictFullMatch ? 'var(--rating-kp)' : 'var(--accent)',
+              }}
+            >
+              {isStrictFullMatch
+                ? `Точное совпадение · ${pick.matchScore}%`
+                : `Сходство ${pick.matchScore}%`}
+            </span>
+            {!t.localId && (
+              <span className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-2 py-0.5 text-[10px] font-medium text-[var(--ink-muted)]">
+                Kino API
+              </span>
+            )}
+          </div>
           {rating !== null && rating > 0 && (
             <span
               className="tabular-nums rounded px-2 py-0.5 text-xs font-semibold"
@@ -61,6 +110,15 @@ export function TonightMatchCard({ pick }: { pick: TonightCandidate }) {
             >
               {t.titleRu}
             </Link>
+          ) : canOpenExternal ? (
+            <button
+              type="button"
+              onClick={handleOpenExternal}
+              disabled={opening}
+              className="text-left font-editorial text-lg sm:text-xl font-semibold text-[var(--ink-primary)] hover:text-[var(--accent)] transition-colors line-clamp-2 cursor-pointer disabled:opacity-60"
+            >
+              {opening ? `${t.titleRu} — открываем…` : t.titleRu}
+            </button>
           ) : (
             <h3 className="font-editorial text-lg sm:text-xl font-semibold text-[var(--ink-primary)] line-clamp-2">
               {t.titleRu}
