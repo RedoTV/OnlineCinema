@@ -3,6 +3,7 @@ import { extractErrorMessage } from '../src/api/client';
 import { extractYoutubeId, parseEpisodeNumberFromFilename } from '../src/components/admin/adminTitleForm';
 import { formatTimecode } from '../src/utils/date';
 import { formatActiveStreamTitle, formatOnlineLabel } from '../src/utils/playbackLabels';
+import { CINEMA_BLITZ_QUESTIONS, evaluateFrameCatch, shuffleQuestions } from '../src/utils/tonightMiniGame';
 
 describe('API error extraction', () => {
   it('returns fallback for unknown errors', () => {
@@ -33,5 +34,26 @@ describe('v3.8 admin & playback helpers', () => {
     const choice = { name: 'Любовь под прикрытием / 나의 유죄인간 S01E4', cursor: 'c1', playable: true, season: 1, episode: 4, isHls: true };
     expect(formatOnlineLabel(choice, 'episode', 'Любовь под прикрытием', [])).toBe('4 серия');
     expect(formatActiveStreamTitle({ label: choice.name, season: 1, episode: 4 }, 'series', [])).toBe('Сезон 1 · Серия 4');
+  });
+});
+
+describe('tonight curating mini-games', () => {
+  it('provides at least 10 valid cinema blitz riddles', () => {
+    expect(CINEMA_BLITZ_QUESTIONS.length).toBeGreaterThanOrEqual(10);
+    for (const q of CINEMA_BLITZ_QUESTIONS) {
+      expect(q.clue.trim().length).toBeGreaterThan(10);
+      expect(q.options.length).toBe(3);
+      expect(new Set(q.options).size).toBe(3);
+      expect(q.answerIndex).toBeGreaterThanOrEqual(0);
+      expect(q.answerIndex).toBeLessThan(3);
+    }
+    const shuffled = shuffleQuestions(CINEMA_BLITZ_QUESTIONS);
+    expect(shuffled.length).toBe(CINEMA_BLITZ_QUESTIONS.length);
+  });
+
+  it('evaluates frame catch accuracy zones accurately', () => {
+    expect(evaluateFrameCatch(50)).toEqual({ verdict: 'perfect', points: 100, label: 'Идеальный дубль! +100' });
+    expect(evaluateFrameCatch(62)).toEqual({ verdict: 'good', points: 50, label: 'Хороший кадр +50' });
+    expect(evaluateFrameCatch(15)).toEqual({ verdict: 'miss', points: 0, label: 'Не в фокусе' });
   });
 });

@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { motion } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
 import { Copy, Plus, Sparkle, Trash, Users } from '@phosphor-icons/react';
 import { toast } from 'sonner';
 import { cinemaApi, extractErrorMessage } from '../api/client';
 import { TonightMatchCard } from '../components/TonightMatchCard';
+import { TonightCuratingLoader } from '../components/TonightCuratingLoader';
 import type { TonightParticipant } from '../types/cinema';
 
 const MOODS = [
@@ -483,63 +484,81 @@ export function TonightPage() {
             </div>
           </div>
 
-          {mutation.data && (
-            <section className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <h2 className="font-editorial text-2xl font-semibold">
-                    {mutation.data.length > 0 ? 'Подходящие варианты на вечер' : 'Совпадений не найдено'}
-                  </h2>
-                  {mutation.data.some((r) => r.usedAi) && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-soft)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--accent-hover)]">
-                      <Sparkle size={12} weight="fill" /> Подобрано AI-куратором
-                    </span>
+          <AnimatePresence mode="wait">
+            {mutation.isPending ? (
+              <TonightCuratingLoader
+                key="curating-loader"
+                useAi={useAi && Boolean(statusQuery.data?.aiConfigured)}
+                modelName={statusQuery.data?.aiModel}
+                promptPreview={freePrompt.trim() || undefined}
+              />
+            ) : (
+              mutation.data && (
+                <motion.section
+                  key="curating-results"
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -6 }}
+                  transition={{ duration: 0.22, ease: [0.23, 1, 0.32, 1] }}
+                  className="space-y-4"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <h2 className="font-editorial text-2xl font-semibold">
+                        {mutation.data.length > 0 ? 'Подходящие варианты на вечер' : 'Совпадений не найдено'}
+                      </h2>
+                      {mutation.data.some((r) => r.usedAi) && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-soft)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--accent-hover)]">
+                          <Sparkle size={12} weight="fill" /> Подобрано AI-куратором
+                        </span>
+                      )}
+                    </div>
+                    {mutation.data.length > 0 && (
+                      <span className="text-xs text-[var(--ink-muted)] tabular-nums">
+                        Найдено вариантов: {mutation.data.length}
+                      </span>
+                    )}
+                  </div>
+
+                  {useAi &&
+                    freePrompt.trim().length > 0 &&
+                    statusQuery.data?.aiConfigured &&
+                    !mutation.data.some((r) => r.usedAi) && (
+                      <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-4 py-3 text-xs text-[var(--ink-secondary)]">
+                        Нейросеть не успела ответить или выбранная модель недоступна — показан локальный подбор. Проверьте модель в админке.
+                      </div>
+                    )}
+
+                  {genreMatchMode === 'all' &&
+                    mutation.data.length > 0 &&
+                    mutation.data.every((r) => r.isExactMatch === false) && (
+                      <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--accent-soft)] px-4 py-3 text-xs text-[var(--ink-primary)]">
+                        Точного пересечения со всеми выбранными жанрами и ограничениями не нашлось — показаны наиболее близкие по векторному сходству варианты.
+                      </div>
+                    )}
+
+                  {mutation.data.length === 0 ? (
+                    <div className="surface-card p-6 text-sm text-[var(--ink-secondary)]">
+                      Попробуйте ослабить ограничения по рейтингу, длительности или исключённым жанрам.
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                      {mutation.data.map((pick, i) => (
+                        <motion.div
+                          key={pick.title.localId ?? pick.title.titleRu}
+                          initial={{ opacity: 0, y: 10 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          transition={{ duration: 0.22, delay: Math.min(i * 0.04, 0.24), ease: [0.23, 1, 0.32, 1] }}
+                        >
+                          <TonightMatchCard pick={pick} />
+                        </motion.div>
+                      ))}
+                    </div>
                   )}
-                </div>
-                {mutation.data.length > 0 && (
-                  <span className="text-xs text-[var(--ink-muted)] tabular-nums">
-                    Найдено вариантов: {mutation.data.length}
-                  </span>
-                )}
-              </div>
-
-              {useAi &&
-                freePrompt.trim().length > 0 &&
-                statusQuery.data?.aiConfigured &&
-                !mutation.data.some((r) => r.usedAi) && (
-                  <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-4 py-3 text-xs text-[var(--ink-secondary)]">
-                    Нейросеть не успела ответить или выбранная модель недоступна — показан локальный подбор. Проверьте модель в админке.
-                  </div>
-                )}
-
-              {genreMatchMode === 'all' &&
-                mutation.data.length > 0 &&
-                mutation.data.every((r) => r.isExactMatch === false) && (
-                  <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--accent-soft)] px-4 py-3 text-xs text-[var(--ink-primary)]">
-                    Точного пересечения со всеми выбранными жанрами и ограничениями не нашлось — показаны наиболее близкие по векторному сходству варианты.
-                  </div>
-                )}
-
-              {mutation.data.length === 0 ? (
-                <div className="surface-card p-6 text-sm text-[var(--ink-secondary)]">
-                  Попробуйте ослабить ограничения по рейтингу, длительности или исключённым жанрам.
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                  {mutation.data.map((pick, i) => (
-                    <motion.div
-                      key={pick.title.localId ?? pick.title.titleRu}
-                      initial={{ opacity: 0, y: 10 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ duration: 0.22, delay: Math.min(i * 0.04, 0.24), ease: [0.23, 1, 0.32, 1] }}
-                    >
-                      <TonightMatchCard pick={pick} />
-                    </motion.div>
-                  ))}
-                </div>
-              )}
-            </section>
-          )}
+                </motion.section>
+              )
+            )}
+          </AnimatePresence>
         </>
       )}
     </div>

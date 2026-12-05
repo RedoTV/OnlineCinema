@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { cinemaApi, extractErrorMessage } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { TonightMatchCard } from '../components/TonightMatchCard';
+import { TonightCuratingLoader } from '../components/TonightCuratingLoader';
 
 export function TonightRoomPage() {
   const { code } = useParams();
@@ -237,22 +238,26 @@ export function TonightRoomPage() {
         </div>
       </div>
 
-      {recommendMutation.data && (
-        <section className="space-y-4">
-          <h2 className="font-editorial text-2xl font-semibold">Общий выбор комнаты</h2>
-          {genreMatchMode === 'all' &&
-            recommendMutation.data.length > 0 &&
-            recommendMutation.data.every((r) => r.isExactMatch === false) && (
-              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--accent-soft)] px-4 py-3 text-xs text-[var(--ink-primary)]">
-                Строгого пересечения интересов всех участников не нашлось — показаны наиболее близкие компромиссные варианты.
-              </div>
-            )}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            {recommendMutation.data.map((pick) => (
-              <TonightMatchCard key={pick.title.localId ?? pick.title.titleRu} pick={pick} />
-            ))}
-          </div>
-        </section>
+      {recommendMutation.isPending ? (
+        <TonightCuratingLoader useAi={false} />
+      ) : (
+        recommendMutation.data && (
+          <section className="space-y-4">
+            <h2 className="font-editorial text-2xl font-semibold">Общий выбор комнаты</h2>
+            {genreMatchMode === 'all' &&
+              recommendMutation.data.length > 0 &&
+              recommendMutation.data.every((r) => r.isExactMatch === false) && (
+                <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--accent-soft)] px-4 py-3 text-xs text-[var(--ink-primary)]">
+                  Строгого пересечения интересов всех участников не нашлось — показаны наиболее близкие компромиссные варианты.
+                </div>
+              )}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              {recommendMutation.data.map((pick) => (
+                <TonightMatchCard key={pick.title.localId ?? pick.title.titleRu} pick={pick} />
+              ))}
+            </div>
+          </section>
+        )
       )}
     </div>
   );
