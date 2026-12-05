@@ -1,4 +1,4 @@
-# Кинотека (OnlineCinema)
+# Ракурс (OnlineCinema)
 
 ![.NET 10](https://img.shields.io/badge/.NET-10_LTS-512BD4?style=flat-square)
 ![React 19](https://img.shields.io/badge/React-19-20232A?style=flat-square)
@@ -6,7 +6,7 @@
 ![Podman / Docker](https://img.shields.io/badge/Containers-Podman_%7C_Docker-892CA0?style=flat-square)
 ![CI](https://img.shields.io/badge/CI-GitHub_Actions-181717?style=flat-square)
 
-**Кинотека** — полнофункциональный онлайн-кинотеатр и редакционный кинопортал с гибридным каталогом (Kino API + ручное управление в PostgreSQL), векторным подбором «Кино на вечер» для одного зрителя и компаний до 5 человек, журналом со статьями и встроенным HLS/MP4-плеером.
+**Ракурс** — полнофункциональный онлайн-кинотеатр и редакционный кинопортал с гибридным каталогом (Kino API + ручное управление в PostgreSQL), векторным + AI-подбором «Кино на вечер» для одного зрителя и компаний до 5 человек, журналом со статьями и встроенным HLS/MP4-плеером.
 
 ## Быстрый перенос и запуск на любом ПК (2 команды)
 
@@ -68,6 +68,7 @@ flowchart LR
 | `KINO_LIVE_API` | Ключ `https://kinoapi.lampac.dev` | Опционально (нужен для синка Kino API) |
 | `SEED_DEMO_DATA` | Автонаполнение демо-пользователей, статей, комментариев и просмотров | `true` |
 | `ENABLE_API_DOCS` | Включить `/scalar/v1` и `/openapi/v1.json` | `true` |
+| `AI_API_BASE_URL`, `AI_API_KEY`, `AI_MODEL` | OpenAI-совместимый нейрокуратор для «Кино на вечер» | Опционально |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Предзаданный админ при старте (если пусто — используется `/setup`) | Пусто |
 
 Смотрите шаблон [.env.example](./.env.example).

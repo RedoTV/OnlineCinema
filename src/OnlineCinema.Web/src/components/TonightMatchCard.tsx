@@ -101,6 +101,13 @@ export function TonightMatchCard({ pick }: { pick: TonightCandidate }) {
           ))}
         </ul>
 
+        {pick.aiPitch && (
+          <div className="rounded-r-lg border-l-2 border-[var(--accent)] bg-[var(--accent-soft)]/70 px-3 py-2 text-xs text-[var(--ink-primary)] leading-relaxed">
+            <span className="font-semibold text-[var(--accent-hover)]">Совет AI-куратора: </span>
+            {pick.aiPitch}
+          </div>
+        )}
+
         {t.shortDescription && (
           <p className="text-xs leading-relaxed text-[var(--ink-muted)] line-clamp-2">{t.shortDescription}</p>
         )}

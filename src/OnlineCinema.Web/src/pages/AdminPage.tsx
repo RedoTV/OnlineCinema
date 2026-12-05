@@ -18,6 +18,7 @@ import { AdminAnalyticsDashboard } from '../components/admin/AdminAnalyticsDashb
 import { AdminArticlesPanel } from '../components/admin/AdminArticlesPanel';
 import { AdminDirectoriesPanel } from '../components/admin/AdminDirectoriesPanel';
 import { AdminModerationPanel } from '../components/admin/AdminModerationPanel';
+import { AdminAiSettingsPanel } from '../components/admin/AdminAiSettingsPanel';
 import {
   detailToFormState,
   EMPTY_TITLE_FORM,
@@ -25,8 +26,8 @@ import {
 } from '../components/admin/adminTitleForm';
 import type { AdminTitleRow, TitleDetail, TitleSummary } from '../types/cinema';
 
-type AdminTab = 'sync' | 'manual' | 'analytics' | 'articles' | 'directories' | 'moderation';
-const VALID_ADMIN_TABS = new Set<AdminTab>(['sync', 'manual', 'analytics', 'articles', 'directories', 'moderation']);
+type AdminTab = 'sync' | 'manual' | 'analytics' | 'articles' | 'directories' | 'moderation' | 'ai';
+const VALID_ADMIN_TABS = new Set<AdminTab>(['sync', 'manual', 'analytics', 'articles', 'directories', 'moderation', 'ai']);
 
 interface SyncStatusDto {
   totalTitles: number;
@@ -229,7 +230,7 @@ export function AdminPage() {
         <div>
           <h1 className="font-editorial text-3xl sm:text-4xl font-semibold">Управление платформой</h1>
           <p className="mt-1.5 text-sm text-[var(--ink-secondary)]">
-            Синхронизация Kino API, ручной каталог, журнал, справочники и модерация.
+            Синхронизация Kino API, ручной каталог, журнал, справочники, модерация и AI-куратор.
           </p>
         </div>
 
@@ -241,6 +242,7 @@ export function AdminPage() {
             { id: 'articles', label: 'Журнал' },
             { id: 'directories', label: 'Справочники' },
             { id: 'moderation', label: 'Модерация' },
+            ...(user?.role === 'Admin' ? [{ id: 'ai', label: 'AI-куратор' }] : []),
           ].map((t) => (
             <button
               key={t.id}
@@ -603,6 +605,9 @@ export function AdminPage() {
 
       {/* TAB 5: MODERATION */}
       {tab === 'moderation' && <AdminModerationPanel />}
+
+      {/* TAB 6: AI CURATOR SETTINGS */}
+      {tab === 'ai' && user?.role === 'Admin' && <AdminAiSettingsPanel />}
     </div>
   );
 }

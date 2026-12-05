@@ -29,6 +29,7 @@ public sealed class CinemaDbContext(DbContextOptions<CinemaDbContext> options) :
     public DbSet<ArticleTitle> ArticleTitles => Set<ArticleTitle>();
     public DbSet<SelectionRoom> SelectionRooms => Set<SelectionRoom>();
     public DbSet<SelectionRoomParticipant> SelectionRoomParticipants => Set<SelectionRoomParticipant>();
+    public DbSet<AppSetting> AppSettings => Set<AppSetting>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -248,6 +249,13 @@ public sealed class CinemaDbContext(DbContextOptions<CinemaDbContext> options) :
             }
             e.HasOne(x => x.Room).WithMany(x => x.Participants).HasForeignKey(x => x.RoomId).OnDelete(DeleteBehavior.Cascade);
         });
+
+        b.Entity<AppSetting>(e =>
+        {
+            e.HasKey(x => x.Key);
+            e.Property(x => x.Key).HasMaxLength(128).IsRequired();
+            e.Property(x => x.Value).HasMaxLength(2000).IsRequired();
+        });
     }
 
     public async Task EnsureExtendedSchemaAsync(CancellationToken ct = default)
@@ -335,6 +343,13 @@ public sealed class CinemaDbContext(DbContextOptions<CinemaDbContext> options) :
 
             ALTER TABLE "PlaybackProgresses" ADD COLUMN IF NOT EXISTS "SeasonNumber" integer NULL;
             ALTER TABLE "PlaybackProgresses" ADD COLUMN IF NOT EXISTS "EpisodeNumber" integer NULL;
+
+            CREATE TABLE IF NOT EXISTS "AppSettings" (
+                "Key" character varying(128) NOT NULL,
+                "Value" character varying(2000) NOT NULL DEFAULT '',
+                "UpdatedAt" timestamp with time zone NOT NULL,
+                CONSTRAINT "PK_AppSettings" PRIMARY KEY ("Key")
+            );
             """;
 
         var conn = Database.GetDbConnection();

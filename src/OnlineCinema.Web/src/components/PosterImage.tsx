@@ -83,7 +83,7 @@ function PosterImageInner({
   }, []);
 
   const displayTitle = title ?? alt;
-  const palette = pickPalette(displayTitle || 'Кинотека');
+  const palette = pickPalette(displayTitle || 'Ракурс');
 
   const resolvedSrc = (() => {
     if (failed) return null;
@@ -176,7 +176,7 @@ function PosterImageInner({
           className="relative z-10 flex items-center justify-between text-[9px] uppercase tracking-[0.16em]"
           style={{ color: palette.muted }}
         >
-          <span>Кинотека</span>
+          <span>Ракурс</span>
           <span>•</span>
         </div>
       </div>

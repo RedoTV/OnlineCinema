@@ -54,6 +54,11 @@ OnlinePlayback__BaseUrl=http://media-source:18118
 Storage__UploadsPath=/app/uploads
 Storage__ImageCachePath=/app/cache/images
 FRONTEND_URL=http://localhost:3000
+
+AI_API_BASE_URL=
+AI_API_KEY=
+AI_MODEL=gemini-2.5-flash
+AI_FALLBACK_MODEL=deepseek-v4.1-flash-1017
 EOF
 
 chmod 600 .env

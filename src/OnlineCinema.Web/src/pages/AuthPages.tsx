@@ -39,7 +39,7 @@ export function LoginPage() {
     <div className="mx-auto max-w-md px-4 py-14">
       <div className="surface-card p-6 sm:p-8 space-y-6">
         <div>
-          <h1 className="font-editorial text-2xl font-semibold">Вход в Кинотеку</h1>
+          <h1 className="font-editorial text-2xl font-semibold">Вход в Ракурс</h1>
           <p className="mt-1 text-sm text-[var(--ink-secondary)]">
             Личная медиатека, оценки 1–10 и синхронизация прогресса просмотра.
           </p>

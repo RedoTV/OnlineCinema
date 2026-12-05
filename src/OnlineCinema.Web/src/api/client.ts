@@ -1,8 +1,11 @@
 import axios from 'axios';
 import type {
+  AdminAiSettingsResponse,
   AdminCommentRow,
   AdminTitleRow,
   AdminUserRow,
+  AiRuntimeSettings,
+  AiTestResult,
   ArticleDetail,
   ArticleSummary,
   AuthResponse,
@@ -109,6 +112,7 @@ export const cinemaApi = {
   getFeaturedHome: () =>
     api.get<{
       spotlight: TitleSummary | null;
+      spotlights?: TitleSummary[];
       catalog: TitleSummary[];
       manualPicks: TitleSummary[];
       kinoApiConfigured: boolean;
@@ -203,6 +207,8 @@ export const cinemaApi = {
     api.get<OnlineMenu>('/online-playback/browse', { params: { cursor, fresh } }).then((r) => r.data),
 
   // Tonight & Group Rooms
+  getTonightStatus: () =>
+    api.get<{ aiConfigured: boolean; aiModel: string | null }>('/tonight/status').then((r) => r.data),
   recommendTonight: (payload: {
     mood?: string;
     kind?: string;
@@ -213,6 +219,8 @@ export const cinemaApi = {
     excludeWatched: boolean;
     participants: TonightParticipant[];
     genreMatchMode?: 'all' | 'any';
+    prompt?: string;
+    useAi?: boolean;
   }) => api.post<TonightCandidate[]>('/tonight/recommend', payload).then((r) => r.data),
   createRoom: (payload: {
     name: string;
@@ -341,4 +349,14 @@ export const cinemaApi = {
   adminUpdateUserRole: (userId: number, role: string) =>
     api.patch(`/admin/users/${userId}/role`, { role }),
   adminDeleteUser: (userId: number) => api.delete(`/admin/users/${userId}`),
+  adminGetAiSettings: (refresh = false) =>
+    api
+      .get<AdminAiSettingsResponse>('/admin/ai/settings', {
+        params: refresh ? { refresh: true } : undefined,
+      })
+      .then((r) => r.data),
+  adminUpdateAiSettings: (payload: { enabled: boolean; primaryModel: string; fallbackModel: string }) =>
+    api.put<AiRuntimeSettings>('/admin/ai/settings', payload).then((r) => r.data),
+  adminTestAiModel: (model?: string) =>
+    api.post<AiTestResult>('/admin/ai/test', { model: model || null }).then((r) => r.data),
 };

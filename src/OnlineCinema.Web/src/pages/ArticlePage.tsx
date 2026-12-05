@@ -8,6 +8,13 @@ import { TitleCard } from '../components/TitleCard';
 import { PosterImage } from '../components/PosterImage';
 import { formatRuDate } from '../utils/date';
 
+const CATEGORY_LABELS: Record<string, string> = {
+  editorial: 'Редакция',
+  news: 'Новости',
+  review: 'Рецензии',
+  selection: 'Гиды и подборки',
+};
+
 export function ArticlePage() {
   const { slug } = useParams();
 
@@ -52,7 +59,9 @@ export function ArticlePage() {
         </Link>
 
         <div className="flex items-center gap-3 text-xs text-[var(--ink-muted)] tabular-nums">
-          <span className="uppercase tracking-wider font-semibold text-[var(--accent)]">{article.category}</span>
+          <span className="uppercase tracking-wider font-semibold text-[var(--accent)]">
+            {CATEGORY_LABELS[article.category] ?? article.category}
+          </span>
           <span>·</span>
           <span>{article.authorName}</span>
           <span>·</span>

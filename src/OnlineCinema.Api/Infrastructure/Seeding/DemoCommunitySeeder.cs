@@ -153,51 +153,99 @@ public static class DemoCommunitySeeder
             .FirstOrDefaultAsync(ct);
         if (author is null) return;
 
-        var existingSlugs = (await db.Articles.AsNoTracking()
-            .Select(a => a.Slug)
-            .ToListAsync(ct))
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var existingArticles = await db.Articles.ToListAsync(ct);
+        var existingBySlug = existingArticles.ToDictionary(a => a.Slug, StringComparer.OrdinalIgnoreCase);
 
         var sampleTitles = await db.Titles.AsNoTracking()
             .Include(t => t.TitleGenres).ThenInclude(tg => tg.Genre)
-            .Where(t => t.IsPublished && t.BackdropUrl != null)
-            .OrderByDescending(t => t.KinopoiskRating ?? t.ImdbRating ?? 0)
-            .Take(120)
+            .Where(t => t.IsPublished && (t.BackdropUrl != null || t.PosterUrl != null))
+            .OrderByDescending(t => t.BackdropUrl != null)
+            .ThenByDescending(t => t.KinopoiskRating ?? t.ImdbRating ?? 0)
+            .Take(160)
             .ToListAsync(ct);
 
         if (sampleTitles.Count == 0) return;
 
         List<Title> FilterByGenre(string substr) => sampleTitles
             .Where(t => t.TitleGenres.Any(g => g.Genre.Name.Contains(substr, StringComparison.OrdinalIgnoreCase)))
-            .Take(6)
+            .Take(8)
             .ToList();
 
-        var topMovies = sampleTitles.Where(t => t.Kind == TitleKind.Movie).Take(6).ToList();
-        var topSeries = sampleTitles.Where(t => t.Kind == TitleKind.Series).Take(6).ToList();
+        var topMovies = sampleTitles.Where(t => t.Kind == TitleKind.Movie).Take(8).ToList();
+        var topSeries = sampleTitles.Where(t => t.Kind == TitleKind.Series).Take(8).ToList();
         var sciFi = FilterByGenre("фантастик");
         var thriller = FilterByGenre("триллер");
         var comedy = FilterByGenre("комед");
         var drama = FilterByGenre("драм");
         var detective = FilterByGenre("детектив");
         var animation = FilterByGenre("мульт");
-        var classics = sampleTitles.Where(t => t.ReleaseYear is >= 1990 and <= 2010).Take(6).ToList();
-        var recent = sampleTitles.Where(t => t.ReleaseYear is >= 2020).Take(6).ToList();
+        var classics = sampleTitles.Where(t => t.ReleaseYear is >= 1990 and <= 2010).Take(8).ToList();
+        var recent = sampleTitles.Where(t => t.ReleaseYear is >= 2020).Take(8).ToList();
 
         List<Title> Pick(List<Title> preferred, int shift = 0) =>
-            preferred.Count >= 3 ? preferred : sampleTitles.Skip(shift).Take(5).ToList();
+            preferred.Count >= 3 ? preferred : sampleTitles.Skip(shift % Math.Max(1, sampleTitles.Count - 5)).Take(5).ToList();
+
+        var usedCovers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        string? PickUniqueCover(List<Title> linked)
+        {
+            var candidate = linked
+                .Select(x => x.BackdropUrl)
+                .FirstOrDefault(u => !string.IsNullOrWhiteSpace(u) && !usedCovers.Contains(u!));
+
+            candidate ??= sampleTitles
+                .Select(x => x.BackdropUrl)
+                .FirstOrDefault(u => !string.IsNullOrWhiteSpace(u) && !usedCovers.Contains(u!));
+
+            candidate ??= sampleTitles
+                .Select(x => x.PosterUrl)
+                .FirstOrDefault(u => !string.IsNullOrWhiteSpace(u) && !usedCovers.Contains(u!));
+
+            if (!string.IsNullOrWhiteSpace(candidate))
+                usedCovers.Add(candidate);
+
+            return candidate;
+        }
 
         var now = DateTimeOffset.UtcNow;
         var seedArticles = new (string Slug, string Title, string Summary, string Category, string Html, List<Title> Linked, int DaysAgo)[]
         {
             (
-                "kak-sobrat-idealnyj-kinovecher",
-                "Как собрать идеальный киновечер: гид по жанрам и настроениям",
-                "Почему компании друзей сложно договориться о фильме и как система совместного подбора решает этот спор за пару кликов.",
+                "atlas-oformleniya-zhurnala-rakurs",
+                "Атлас редакции «Ракурса»: как оформлены наши разборы и гиды",
+                "Эталонная редакционная статья с заголовками двух уровней, цитатами, списками, ссылками на разделы и привязанными фильмами.",
                 "editorial",
                 """
-                <p>Выбор фильма в компании часто занимает больше времени, чем сам просмотр. Чтобы вечер не превратился в бесконечное пролистывание каталога, достаточно разделить предпочтения на три простых критерия: общее настроение, предельная длительность и жанры-исключения.</p>
+                <p>Журнал платформы <strong>«Ракурс»</strong> объединяет авторские рецензии, навигаторы по жанрам и быстрые подборки на вечер. Эта статья собрана в нашем встроенном редакторе как пример <em>полного визуального оформления</em>.</p>
+                <h2>Заголовок второго уровня: структура хорошего материала</h2>
+                <p>В основе каждой публикации — чистая типографика, воздух между абзацами и прямые переходы в <a href="/catalog">единый каталог фильмов</a> или в <a href="/tonight">AI-подбор на вечер</a>.</p>
+                <blockquote>Кино — это не просто рейтинг в таблице, а разговор, который продолжается после финальных титров.</blockquote>
+                <h3>Маркированный список: что поддерживается в редакторе</h3>
+                <ul>
+                  <li><strong>Жирные акценты</strong> и <em>деликатный курсив</em> для имён режиссёров и названий.</li>
+                  <li>Редакционные цитаты с вермильоновой акцентной полосой слева.</li>
+                  <li>Прямые ссылки на разделы сайта, например <a href="/collections">подборки Топ-250 и аниме</a>.</li>
+                </ul>
+                <hr />
+                <h3>Нумерованный план просмотра на выходные</h3>
+                <ol>
+                  <li>Откройте любую карточку фильма ниже и сохраните её в статус «В планах».</li>
+                  <li>Запустите воспроизведение онлайн — плеер запомнит точный таймкод в вашей медиатеке.</li>
+                  <li>Оцените картину от 1 до 10 и оставьте отзыв для других зрителей.</li>
+                </ol>
+                """,
+                Pick(topMovies, 0),
+                0
+            ),
+            (
+                "kak-sobrat-idealnyj-kinovecher",
+                "Как собрать идеальный киновечер: гид по жанрам, настроению и AI-подбору",
+                "Почему компании друзей сложно договориться о фильме и как векторный алгоритм с AI-куратором решает этот спор за секунды.",
+                "editorial",
+                """
+                <p>Выбор фильма в компании часто занимает больше времени, чем сам просмотр. Чтобы вечер не превратился в бесконечное пролистывание каталога, достаточно задать желаемое настроение, жанры и коротко описать запрос своими словами.</p>
                 <h2>С чего начать подбор</h2>
-                <p>Откройте раздел «Кино на вечер» и выберите режим совпадения «Все выбранные вместе (И)», если хотите точное пересечение нескольких жанров сразу, или «Умный компромисс» для большой компании.</p>
+                <p>Откройте раздел <a href="/tonight">«Кино на вечер»</a> и выберите режим совпадения <strong>«Все выбранные вместе (И)»</strong>, если хотите точное пересечение нескольких жанров сразу, или <em>«Умный компромисс»</em> для большой компании.</p>
                 <blockquote>Главное правило хорошего киновечера — сначала убрать неподходящее, а уже потом выбирать лучшее из оставшегося.</blockquote>
                 <ul>
                   <li>Для уютного вечера подойдут комедии, приключения и семейное кино до 120 минут.</li>
@@ -205,7 +253,7 @@ public static class DemoCommunitySeeder
                   <li>Спорные новинки лучше оставить для сольного просмотра или отложить в «В планы».</li>
                 </ul>
                 """,
-                Pick(sciFi, 0),
+                Pick(sciFi, 4),
                 1
             ),
             (
@@ -216,9 +264,13 @@ public static class DemoCommunitySeeder
                 """
                 <p>Хороший сериал держится не только на громкой завязке, но и на ритме внутри каждого сезона. В нашей редакции собраны шоу, которые выдержали проверку временем и отлично смотрятся и в первом, и в пятом сезоне.</p>
                 <h2>Почему мы пересматриваем проверенные сезоны</h2>
-                <p>Сильные ансамбли персонажей и чёткая драматургия позволяют быстро вернуться в историю с любой серии. В карточке каждого сериала на Кинотеке переключение серий расположено прямо под плеером, а таймкод сохраняется автоматически.</p>
+                <blockquote>Сильные ансамбли персонажей позволяют вернуться в любимую историю с любой серии.</blockquote>
+                <ul>
+                  <li>Переключение сезонов и озвучек прямо возле плеера.</li>
+                  <li>Автоматическое сохранение прогресса и кнопка «Продолжить просмотр» на главной.</li>
+                </ul>
                 """,
-                Pick(topSeries, 5),
+                Pick(topSeries, 8),
                 3
             ),
             (
@@ -227,11 +279,14 @@ public static class DemoCommunitySeeder
                 "Свежий разбор самых высоко оценённых фильмов и сериалов каталога по версиям зрителей Кинопоиска и IMDb.",
                 "news",
                 """
-                <p>Гибридный каталог Кинотеки объединяет проверенную базу редакции с полной витриной Kino API. Мы отобрали несколько ярких лент с высокими зрительскими оценками, которые стоит добавить в список «В планах» уже на этих выходных.</p>
+                <p>Гибридный каталог <strong>«Ракурса»</strong> объединяет проверенную базу редакции с полной витриной Kino API. Мы отобрали несколько ярких лент с высокими зрительскими оценками, которые стоит добавить в список «В планах» уже на этих выходных.</p>
                 <h2>На что обратить внимание</h2>
-                <p>Используйте быстрый поиск <strong>⌘K</strong> или фильтры в каталоге по рейтингу и стране, а понравившиеся карточки добавляйте в библиотеку одной кнопкой прямо с постера.</p>
+                <ul>
+                  <li>Используйте быстрый поиск <strong>⌘K</strong> и фильтры по рейтингу, году и стране.</li>
+                  <li>Добавляйте понравившиеся карточки в медиатеку одной кнопкой прямо с постера.</li>
+                </ul>
                 """,
-                Pick(topMovies, 10),
+                Pick(topMovies.Skip(1).ToList(), 12),
                 4
             ),
             (
@@ -240,11 +295,12 @@ public static class DemoCommunitySeeder
                 "Разбираем магию практических эффектов, живых диалогов и камерной режиссуры на примере ключевых лент рубежа веков.",
                 "review",
                 """
-                <p>Конец девяностых и двухтысячные подарили кинематографу редкий баланс авторского высказывания и большого зрительского кино. В этих фильмах почти нет лишнего визуального шума — каждая сцена работает на характер и напряжение.</p>
+                <p>Конец девяностых и двухтысячные подарили кинематографу редкий баланс <em>авторского высказывания</em> и большого зрительского кино. В этих фильмах почти нет лишнего визуального шума — каждая сцена работает на характер и напряжение.</p>
                 <h2>Секрет долговечности</h2>
-                <p>Когда сценарий опирается на конфликт характеров, а не только на масштаб графики, фильм остаётся актуальным спустя двадцать и тридцать лет.</p>
+                <blockquote>Когда сценарий опирается на конфликт характеров, фильм остаётся актуальным спустя десятилетия.</blockquote>
+                <p>Ниже собраны проверенные картины той эпохи с высокими оценками сообщества.</p>
                 """,
-                Pick(classics, 15),
+                Pick(classics, 16),
                 6
             ),
             (
@@ -257,7 +313,7 @@ public static class DemoCommunitySeeder
                 <blockquote>Хорошая фантастическая идея помещается в одно предложение, но разворачивается в десятки вопросов после титров.</blockquote>
                 <p>Ниже — картины каталога, которые особенно интересно смотреть вдвоём и обсуждать сразу после финала.</p>
                 """,
-                Pick(sciFi, 20),
+                Pick(sciFi.Skip(1).ToList(), 20),
                 8
             ),
             (
@@ -268,13 +324,13 @@ public static class DemoCommunitySeeder
                 """
                 <p>Настоящий саспенс рождается в тот момент, когда зритель знает ровно столько же, сколько и главный герой, — или на один шаг больше. Именно поэтому классические и современные детективы так любят пересматривать, подмечая скрытые подсказки.</p>
                 <h2>Три приёма лучших режиссёров жанра</h2>
-                <ul>
-                  <li>Ограниченное пространство и дефицит времени.</li>
+                <ol>
+                  <li>Ограниченное пространство и острый дефицит времени.</li>
                   <li>Музыкальная тема, работающая на контрапункте со сценой.</li>
                   <li>Честная загадка, где разгадка лежит на виду с первых минут.</li>
-                </ul>
+                </ol>
                 """,
-                Pick(thriller.Count >= 3 ? thriller : detective, 25),
+                Pick(thriller.Count >= 3 ? thriller : detective, 24),
                 10
             ),
             (
@@ -284,22 +340,23 @@ public static class DemoCommunitySeeder
                 "selection",
                 """
                 <p>Снять умную комедию сложнее, чем серьёзную драму: фальшивая интонация здесь заметна моментально. Мы выбрали фильмы и сериалы каталога с рейтингом выше 7.5, где юмор строится на характерах и ситуациях, а не на шаблонах.</p>
+                <blockquote>Хорошая комедия не боится тишины и тонкой иронии вместо громких гэгов.</blockquote>
                 <p>Добавьте их в закладки «В планах» — пригодятся в любой загруженный вечер.</p>
                 """,
-                Pick(comedy, 30),
+                Pick(comedy.Skip(1).ToList(), 28),
                 12
             ),
             (
                 "animaciya-ne-tolko-dlya-detej",
-                "Анимация для взрослых и всей семьи: от Миядзаки до современных мини-сериалов",
+                "Анимация для взрослых и всей семьи: от классики до современных мини-сериалов",
                 "Почему анимационное кино всё чаще становится главным высказыванием года и побеждает в зрительских топах.",
                 "editorial",
                 """
                 <p>Анимация давно перестала быть жанром с возрастным ограничением. Свобода визуального языка позволяет говорить о взрослении, памяти и мечте так тонко, как редко удаётся игровому кино.</p>
-                <h2>С чего начать знакомство в каталоге</h2>
-                <p>Загляните в раздел «Подборки → Аниме» или откройте наши фавориты из списка ниже — у каждого из них стабильно высокие оценки зрителей.</p>
+                <h2>С чего начать знакомство</h2>
+                <p>Загляните в раздел <a href="/collections?tab=anime">«Подборки → Аниме»</a> или откройте наши фавориты из списка ниже — у каждого из них стабильно высокие оценки зрителей.</p>
                 """,
-                Pick(animation, 35),
+                Pick(animation.Skip(1).ToList(), 32),
                 14
             ),
             (
@@ -309,9 +366,9 @@ public static class DemoCommunitySeeder
                 "news",
                 """
                 <p>Формат мини-сериала стал золотым стандартом современного стриминга: за шесть–десять эпизодов авторы успевают рассказать законченный роман без провисания в середине.</p>
-                <p>В каталоге Кинотеки такие проекты удобно отмечать статусом «Смотрю», чтобы сразу продолжать с нужной серии на главной странице.</p>
+                <p>В каталоге <strong>«Ракурса»</strong> такие проекты удобно отмечать статусом «Смотрю», чтобы сразу продолжать с нужной серии на главной странице.</p>
                 """,
-                Pick(topSeries.Skip(1).ToList(), 40),
+                Pick(topSeries.Skip(2).ToList(), 36),
                 16
             ),
             (
@@ -323,7 +380,7 @@ public static class DemoCommunitySeeder
                 <p>Один стол, несколько героев и правда, которая постепенно выходит наружу — камерная драма доказывает, что главный спецэффект кино — крупный план хорошего актёра.</p>
                 <blockquote>Чем теснее декорации, тем громче звучит каждое сказанное слово.</blockquote>
                 """,
-                Pick(drama, 45),
+                Pick(drama.Skip(2).ToList(), 40),
                 19
             ),
             (
@@ -332,33 +389,68 @@ public static class DemoCommunitySeeder
                 "Какие картины и сериалы последних лет быстрее всего завоевали высокие оценки зрителей.",
                 "news",
                 """
-                <p>Обновляем ориентиры по свежему кино: от неожиданных жанровых хитов до продолжений любимых франшиз. В разделе «Подборки → Календарь релизов» можно следить за ближайшими премьерами и добавлять заинтересовавшие тайтлы в список ожидания.</p>
+                <p>Обновляем ориентиры по свежему кино: от неожиданных жанровых хитов до продолжений любимых франшиз. В разделе <a href="/collections?tab=calendar">«Календарь релизов»</a> можно следить за ближайшими премьерами.</p>
                 """,
-                Pick(recent, 50),
+                Pick(recent, 44),
                 22
             ),
             (
                 "detektivnye-zagadki-s-neozhidannym-finalom",
                 "Детективы с двойным дном: истории, которые хочется пересмотреть сразу после титров",
-                "Пять картин и сериалов, где финальный поворот заставляет заново сложить весь пазл.",
+                "Картины и сериалы, где финальный поворот заставляет заново сложить весь пазл.",
                 "selection",
                 """
                 <p>Главная проверка хорошего детектива — желание отмотать его в самое начало уже через минуту после финальной сцены. Все фильмы в этой подборке именно такие.</p>
-                <p>Осторожнее в комментариях под карточками — используйте переключатель «Спойлер», если захотите обсудить концовку с другими зрителями.</p>
+                <blockquote>Лучшая разгадка та, которая всё время лежала на самом видном месте.</blockquote>
+                <p>Осторожнее в комментариях под карточками — используйте отметку «Спойлер», если захотите обсудить концовку с другими зрителями.</p>
                 """,
-                Pick(detective, 55),
+                Pick(detective.Skip(1).ToList(), 48),
                 25
             )
         };
 
+        var seedSlugs = seedArticles.Select(s => s.Slug).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        // Preserve any custom/user-created articles' covers first so we never collide with them
+        foreach (var existing in existingArticles)
+        {
+            if (!seedSlugs.Contains(existing.Slug) && !string.IsNullOrWhiteSpace(existing.CoverUrl))
+                usedCovers.Add(existing.CoverUrl);
+        }
+
         var created = 0;
+        var updated = 0;
         foreach (var (slug, title, summary, category, html, linked, daysAgo) in seedArticles)
         {
-            if (existingSlugs.Contains(slug)) continue;
+            if (existingBySlug.TryGetValue(slug, out var existing))
+            {
+                var changed = false;
+                if (string.IsNullOrWhiteSpace(existing.CoverUrl) || usedCovers.Contains(existing.CoverUrl))
+                {
+                    existing.CoverUrl = PickUniqueCover(linked);
+                    changed = true;
+                }
+                else
+                {
+                    usedCovers.Add(existing.CoverUrl);
+                }
 
-            var cover = linked.FirstOrDefault(x => !string.IsNullOrWhiteSpace(x.BackdropUrl))?.BackdropUrl
-                ?? sampleTitles.FirstOrDefault()?.BackdropUrl;
+                if (existing.ContentHtml.Contains("Кинотек", StringComparison.OrdinalIgnoreCase) ||
+                    existing.Title.Contains("Кинотек", StringComparison.OrdinalIgnoreCase) ||
+                    slug == "atlas-oformleniya-zhurnala-rakurs")
+                {
+                    existing.Title = title;
+                    existing.Summary = summary;
+                    existing.ContentHtml = html.Trim();
+                    existing.UpdatedAt = now;
+                    changed = true;
+                }
 
+                if (changed) updated++;
+                continue;
+            }
+
+            var cover = PickUniqueCover(linked);
             var article = new Article
             {
                 Slug = slug,
@@ -388,8 +480,11 @@ public static class DemoCommunitySeeder
             created++;
         }
 
-        if (created > 0)
-            logger.LogInformation("Seeded {Count} editorial articles.", created);
+        if (updated > 0)
+            await db.SaveChangesAsync(ct);
+
+        if (created > 0 || updated > 0)
+            logger.LogInformation("Editorial articles ready: +{Created} created, {Updated} updated with unique covers.", created, updated);
     }
 
     private static async Task EnsureOrganicViewsAsync(

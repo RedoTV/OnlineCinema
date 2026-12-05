@@ -4,7 +4,9 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using OnlineCinema.Api.Controllers;
 using OnlineCinema.Api.Features;
@@ -85,6 +87,23 @@ internal sealed class FakeKinoApiClient : IKinoApiClient
 
     public Task<KinoFiltersData> GetFiltersAsync(CancellationToken ct) =>
         Task.FromResult(new KinoFiltersData([], [], []));
+}
+
+internal sealed class FakeAiCuratorClient(List<AiCuratedPick> response) : IAiCuratorClient
+{
+    public bool IsConfigured => true;
+    public string ActiveModel => "fake-model";
+    public Task<AiRuntimeSettings> GetSettingsAsync(CancellationToken ct = default) =>
+        Task.FromResult(new AiRuntimeSettings(true, true, "fake-model", string.Empty, "api.example.test", null));
+    public Task<AiRuntimeSettings> UpdateSettingsAsync(bool enabled, string primaryModel, string? fallbackModel, CancellationToken ct = default) =>
+        Task.FromResult(new AiRuntimeSettings(true, enabled, primaryModel, fallbackModel ?? string.Empty, "api.example.test", DateTimeOffset.UtcNow));
+    public Task<List<AiModelOption>> ListAvailableModelsAsync(bool forceRefresh = false, CancellationToken ct = default) =>
+        Task.FromResult<List<AiModelOption>>([new AiModelOption("fake-model", "test", true)]);
+    public Task<AiTestResult> TestModelAsync(string? modelOverride, CancellationToken ct = default) =>
+        Task.FromResult(new AiTestResult(true, modelOverride ?? "fake-model", 10, "OK"));
+    public Task<List<AiCuratedPick>> CurateAsync(
+        string? prompt, TonightRequest request, IReadOnlyList<TonightCandidateDto> candidates, CancellationToken ct) =>
+        Task.FromResult(response);
 }
 
 public sealed class IntegrationFeaturesTests : IDisposable
@@ -373,18 +392,97 @@ public sealed class IntegrationFeaturesTests : IDisposable
             null, CancellationToken.None);
         Assert.All(impossibleStrict, p => Assert.False(p.IsExactMatch));
 
-        // 3. DemoCommunitySeeder is idempotent and populates users, articles, views, comments, ratings
+        // 3. DemoCommunitySeeder is idempotent, populates 20 users & 13 uniquely covered articles + showcase
         var cfg = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["SEED_DEMO_DATA"] = "true" }).Build();
         await OnlineCinema.Api.Infrastructure.Seeding.DemoCommunitySeeder.SeedIfEnabledAsync(_db, cfg, NullLogger.Instance, CancellationToken.None);
         var usersFirst = await _db.Users.CountAsync();
         var articlesFirst = await _db.Articles.CountAsync();
         var commentsFirst = await _db.Comments.CountAsync();
         Assert.Equal(20, usersFirst);
-        Assert.Equal(12, articlesFirst);
+        Assert.Equal(13, articlesFirst);
         Assert.True(commentsFirst >= 4);
+
+        var showcase = await _db.Articles.SingleOrDefaultAsync(a => a.Slug == "atlas-oformleniya-zhurnala-rakurs");
+        Assert.NotNull(showcase);
+        Assert.Contains("<h2>", showcase!.ContentHtml);
+        Assert.Contains("<h3>", showcase.ContentHtml);
+        Assert.Contains("<blockquote>", showcase.ContentHtml);
+        Assert.Contains("<ul>", showcase.ContentHtml);
+        Assert.Contains("<ol>", showcase.ContentHtml);
+        Assert.Contains("<hr", showcase.ContentHtml);
+        Assert.Contains("<a ", showcase.ContentHtml);
+
+        var distinctCovers = await _db.Articles.Where(a => a.CoverUrl != null).Select(a => a.CoverUrl!).Distinct().CountAsync();
+        Assert.Equal(3, distinctCovers); // 3 seeded titles exist in this test fixture -> 3 unique covers reused only after exhausting pool
 
         await OnlineCinema.Api.Infrastructure.Seeding.DemoCommunitySeeder.SeedIfEnabledAsync(_db, cfg, NullLogger.Instance, CancellationToken.None);
         Assert.Equal(usersFirst, await _db.Users.CountAsync());
         Assert.Equal(articlesFirst, await _db.Articles.CountAsync());
+
+        // 4. AI Curator integration ignores unknown IDs and enriches valid picks
+        var aiClient = new FakeAiCuratorClient([
+            new AiCuratedPick(bothGenres.Id, "Идеальное сочетание юмора и приключений во времени.", 6),
+            new AiCuratedPick(999999, "Выдуманный фильм", 10)
+        ]);
+        var aiTonight = new TonightService(_db, aiClient);
+        var aiPicks = await aiTonight.RecommendAsync(
+            new TonightRequest(null, null, null, null, null, null, true,
+                [new TonightParticipant("Вы", ["комедия"], [])], "any", "путешествия во времени", true),
+            null, CancellationToken.None);
+
+        var pickedHero = Assert.Single(aiPicks, p => p.Title.LocalId == bothGenres.Id);
+        Assert.True(pickedHero.UsedAi);
+        Assert.Equal("Идеальное сочетание юмора и приключений во времени.", pickedHero.AiPitch);
+        Assert.DoesNotContain(aiPicks, p => p.Title.LocalId == 999999);
+
+        var parsedAi = AiRecommendationService.ParsePicksJson(
+            "<think>reasoning steps</think>\n```json\n{\"picks\":[{\"id\":\"" + bothGenres.Id + "\",\"pitch\":\"Точное попадание\",\"boost\":\"7\"},{\"id\":999999,\"pitch\":\"Fake\",\"boost\":10}]}\n```",
+            [bothGenres.Id]);
+        var parsedSingle = Assert.Single(parsedAi);
+        Assert.Equal(bothGenres.Id, parsedSingle.TitleId);
+        Assert.Equal(7, parsedSingle.ScoreAdjustment);
+
+        // 5. AiRecommendationService persists model settings in AppSettings
+        var services = new ServiceCollection();
+        services.AddDbContext<CinemaDbContext>(o => o.UseSqlite(_conn));
+        services.AddMemoryCache();
+        await using var sp = services.BuildServiceProvider();
+        var aiCfg = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["AI_API_BASE_URL"] = "https://api.example.test/v1",
+            ["AI_API_KEY"] = "test-secret-placeholder",
+            ["AI_MODEL"] = "gemini-2.5-flash",
+            ["AI_FALLBACK_MODEL"] = "deepseek-v4.1-flash-1017"
+        }).Build();
+
+        using var httpClient = new HttpClient();
+        var aiService = new AiRecommendationService(
+            httpClient,
+            aiCfg,
+            sp.GetRequiredService<IServiceScopeFactory>(),
+            sp.GetRequiredService<IMemoryCache>(),
+            NullLogger<AiRecommendationService>.Instance);
+
+        var initialSettings = await aiService.GetSettingsAsync();
+        Assert.True(initialSettings.Configured);
+        Assert.True(initialSettings.Enabled);
+        Assert.Equal("gemini-2.5-flash", initialSettings.PrimaryModel);
+
+        var updatedSettings = await aiService.UpdateSettingsAsync(true, "gpt-4o-mini", "qwen3.8-flash");
+        Assert.Equal("gpt-4o-mini", updatedSettings.PrimaryModel);
+        Assert.Equal("qwen3.8-flash", updatedSettings.FallbackModel);
+        Assert.Equal("gpt-4o-mini", aiService.ActiveModel);
+
+        // Fresh service instance reads persisted settings from DB
+        using var freshCache = new MemoryCache(new MemoryCacheOptions());
+        var reloadedService = new AiRecommendationService(
+            httpClient,
+            aiCfg,
+            sp.GetRequiredService<IServiceScopeFactory>(),
+            freshCache,
+            NullLogger<AiRecommendationService>.Instance);
+        var reloadedSettings = await reloadedService.GetSettingsAsync();
+        Assert.Equal("gpt-4o-mini", reloadedSettings.PrimaryModel);
+        Assert.Equal("qwen3.8-flash", reloadedSettings.FallbackModel);
     }
 }

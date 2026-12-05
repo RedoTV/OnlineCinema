@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import { useInView } from 'react-intersection-observer';
+import { motion } from 'motion/react';
 import { cinemaApi } from '../api/client';
 import { TitleCard } from '../components/TitleCard';
 import type { TitleSummary } from '../types/cinema';
@@ -81,20 +82,30 @@ export function CollectionsPage() {
       </div>
 
       <div className="flex flex-wrap gap-2">
-        {TABS.map((col) => (
-          <button
-            key={col.slug}
-            type="button"
-            onClick={() => switchTab(col.slug)}
-            className={`btn-press rounded-xl px-4 py-2 text-sm font-medium border cursor-pointer ${
-              activeTab === col.slug
-                ? 'bg-[var(--ink-primary)] text-white border-[var(--ink-primary)]'
-                : 'bg-[var(--bg-surface)] text-[var(--ink-secondary)] border-[var(--border-subtle)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]'
-            }`}
-          >
-            {col.label}
-          </button>
-        ))}
+        {TABS.map((col) => {
+          const active = activeTab === col.slug;
+          return (
+            <button
+              key={col.slug}
+              type="button"
+              onClick={() => switchTab(col.slug)}
+              className={`relative btn-press rounded-xl px-4 py-2 text-sm font-medium border cursor-pointer ${
+                active
+                  ? 'text-white border-[var(--ink-primary)]'
+                  : 'bg-[var(--bg-surface)] text-[var(--ink-secondary)] border-[var(--border-subtle)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]'
+              }`}
+            >
+              {active && (
+                <motion.span
+                  layoutId="collections-tab-pill"
+                  transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+                  className="absolute inset-0 rounded-[11px] bg-[var(--ink-primary)]"
+                />
+              )}
+              <span className="relative z-10">{col.label}</span>
+            </button>
+          );
+        })}
       </div>
 
       {(activeTab === 'calendar' || activeTab === 'latest') && (

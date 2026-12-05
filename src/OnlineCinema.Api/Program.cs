@@ -129,6 +129,7 @@ builder.Services.AddSingleton<VideoTranscodeQueue>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<VideoTranscodeQueue>());
 builder.Services.AddSingleton<CatalogSyncService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<CatalogSyncService>());
+builder.Services.AddHttpClient<IAiCuratorClient, AiRecommendationService>();
 
 builder.Services.AddScoped<OnlinePlaybackGateway>();
 builder.Services.AddScoped<CatalogService>();
@@ -161,7 +162,7 @@ if (enableDocs)
     app.MapOpenApi();
     app.MapScalarApiReference(options =>
     {
-        options.Title = "Кинотека API — Документация";
+        options.Title = "Ракурс API — Документация";
     });
 }
 

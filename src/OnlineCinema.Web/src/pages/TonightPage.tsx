@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery } from '@tanstack/react-query';
+import { motion } from 'motion/react';
 import { Copy, Plus, Sparkle, Trash, Users } from '@phosphor-icons/react';
 import { toast } from 'sonner';
 import { cinemaApi, extractErrorMessage } from '../api/client';
@@ -26,6 +27,8 @@ export function TonightPage() {
   const [minRating, setMinRating] = useState<string>('7.0');
   const [excludeWatched, setExcludeWatched] = useState(true);
   const [genreMatchMode, setGenreMatchMode] = useState<'all' | 'any'>('all');
+  const [freePrompt, setFreePrompt] = useState('');
+  const [useAi, setUseAi] = useState(true);
   const [participants, setParticipants] = useState<TonightParticipant[]>([
     { name: 'Участник 1', preferredGenres: [], excludedGenres: [] },
   ]);
@@ -33,6 +36,11 @@ export function TonightPage() {
   // Room creation / join
   const [roomName, setRoomName] = useState('Вечер с друзьями');
   const [joinCode, setJoinCode] = useState('');
+
+  const statusQuery = useQuery({
+    queryKey: ['tonight-status'],
+    queryFn: () => cinemaApi.getTonightStatus(),
+  });
 
   const filtersQuery = useQuery({
     queryKey: ['catalog-filters'],
@@ -49,6 +57,8 @@ export function TonightPage() {
         excludeWatched,
         participants,
         genreMatchMode,
+        prompt: freePrompt.trim() || undefined,
+        useAi,
       }),
   });
 
@@ -264,6 +274,62 @@ export function TonightPage() {
               </label>
             </div>
 
+            {/* AI Free-Text Curator */}
+            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="space-y-0.5">
+                  <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+                    <span>AI-куратор</span>
+                    {statusQuery.data?.aiConfigured && (
+                      <span className="rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] font-medium normal-case tracking-normal text-[var(--accent-hover)]">
+                        Нейросеть активна
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-[var(--ink-secondary)]">
+                    Опишите атмосферу своими словами — куратор учтёт нюансы сюжета поверх жанров и оценок.
+                  </p>
+                </div>
+
+                {statusQuery.data?.aiConfigured && (
+                  <label className="inline-flex items-center gap-2 text-xs font-medium text-[var(--ink-secondary)] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={useAi}
+                      onChange={(e) => setUseAi(e.target.checked)}
+                    />
+                    Усилить подбор нейросетью
+                  </label>
+                )}
+              </div>
+
+              <textarea
+                rows={2}
+                value={freePrompt}
+                onChange={(e) => setFreePrompt(e.target.value)}
+                aria-label="Свободный запрос для AI-куратора"
+                placeholder="Например: лёгкая фантастика о путешествиях во времени на вечер с девушкой, без жестокости и затянутых диалогов…"
+                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2 text-sm resize-y"
+              />
+
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  'Уютное путешествие во времени с юмором',
+                  'Напряжённый детектив с неожиданной развязкой',
+                  'Умная драма на один вечер после работы',
+                ].map((example) => (
+                  <button
+                    key={example}
+                    type="button"
+                    onClick={() => setFreePrompt(example)}
+                    className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)] cursor-pointer"
+                  >
+                    {example}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="space-y-1">
@@ -438,8 +504,15 @@ export function TonightPage() {
                 </div>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                  {mutation.data.map((pick) => (
-                    <TonightMatchCard key={pick.title.localId ?? pick.title.titleRu} pick={pick} />
+                  {mutation.data.map((pick, i) => (
+                    <motion.div
+                      key={pick.title.localId ?? pick.title.titleRu}
+                      initial={{ opacity: 0, y: 10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.22, delay: Math.min(i * 0.04, 0.24), ease: [0.23, 1, 0.32, 1] }}
+                    >
+                      <TonightMatchCard pick={pick} />
+                    </motion.div>
                   ))}
                 </div>
               )}

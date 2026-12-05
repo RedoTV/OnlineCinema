@@ -5,8 +5,16 @@ using OnlineCinema.Api.Features;
 namespace OnlineCinema.Api.Controllers;
 
 [ApiController, Route("api/tonight")]
-public sealed class TonightController(TonightService tonight) : ControllerBase
+public sealed class TonightController(TonightService tonight, IAiCuratorClient? ai = null) : ControllerBase
 {
+    [HttpGet("status")]
+    public async Task<IActionResult> Status(CancellationToken ct)
+    {
+        if (ai is null) return Ok(new { aiConfigured = false, aiModel = (string?)null });
+        var settings = await ai.GetSettingsAsync(ct);
+        return Ok(new { aiConfigured = settings.Configured && settings.Enabled, aiModel = settings.PrimaryModel });
+    }
+
     [HttpPost("recommend")]
     public async Task<ActionResult<List<TonightCandidateDto>>> Recommend([FromBody] TonightRequest req, CancellationToken ct)
     {

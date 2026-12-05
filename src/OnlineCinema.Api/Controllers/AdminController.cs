@@ -10,9 +10,11 @@ public sealed record SetCommentVisibilityRequest(bool IsHidden);
 public sealed record UpdateUserRoleRequest(string Role);
 public sealed record CreateGenreRequest(string Name);
 public sealed record BatchEpisodesRequest(int Count);
+public sealed record UpdateAiSettingsRequest(bool Enabled, string PrimaryModel, string? FallbackModel);
+public sealed record TestAiModelRequest(string? Model);
 
 [ApiController, Authorize(Roles = "Admin,Moderator"), Route("api/admin")]
-public sealed class AdminController(AdminService admin, CatalogService catalog, LibraryService library, ArticleService articles) : ControllerBase
+public sealed class AdminController(AdminService admin, CatalogService catalog, LibraryService library, ArticleService articles, IAiCuratorClient ai) : ControllerBase
 {
     [HttpGet("dashboard")]
     public async Task<IActionResult> Dashboard(CancellationToken ct) => Ok(await admin.GetDashboardAsync(ct));
@@ -285,5 +287,39 @@ public sealed class AdminController(AdminService admin, CatalogService catalog, 
         try { await admin.DeleteUserAsync(User.GetUserId() ?? 0, userId, ct); return NoContent(); }
         catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
         catch (ArgumentException ex) { return BadRequest(new { message = ex.Message }); }
+    }
+
+    [Authorize(Roles = "Admin"), HttpGet("ai/settings")]
+    public async Task<IActionResult> GetAiSettings([FromQuery] bool refresh = false, CancellationToken ct = default)
+    {
+        var settings = await ai.GetSettingsAsync(ct);
+        var models = await ai.ListAvailableModelsAsync(refresh, ct);
+        return Ok(new { settings, models });
+    }
+
+    [Authorize(Roles = "Admin"), HttpPut("ai/settings")]
+    public async Task<IActionResult> UpdateAiSettings([FromBody] UpdateAiSettingsRequest req, CancellationToken ct)
+    {
+        try
+        {
+            return Ok(await ai.UpdateSettingsAsync(req.Enabled, req.PrimaryModel, req.FallbackModel, ct));
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+    }
+
+    [Authorize(Roles = "Admin"), HttpPost("ai/test")]
+    public async Task<IActionResult> TestAiModel([FromBody] TestAiModelRequest? req, CancellationToken ct)
+    {
+        try
+        {
+            return Ok(await ai.TestModelAsync(req?.Model, ct));
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
     }
 }

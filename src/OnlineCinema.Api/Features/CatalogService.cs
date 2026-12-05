@@ -506,12 +506,23 @@ public sealed class CatalogService(
             .Where(t => t.IsPublished)
             .OrderByDescending(t => t.IsFeatured)
             .ThenByDescending(t => t.KinopoiskRating ?? t.ImdbRating ?? t.LocalRatingAvg)
-            .ThenByDescending(t => t.CreatedAt)
-            .Take(18)
+            .ThenByDescending(t => t.ViewCount)
+            .Take(36)
             .ToListAsync(ct);
 
-        var spotlight = titles.FirstOrDefault(t => !string.IsNullOrWhiteSpace(t.BackdropUrl) && !string.IsNullOrWhiteSpace(t.PosterUrl))
-                        ?? titles.FirstOrDefault();
+        // Curate up to 5 spotlights with distinct backdrops, preferring widescreen cinematic movies first
+        var spotlightEntities = titles
+            .Where(t => !string.IsNullOrWhiteSpace(t.BackdropUrl) && !string.IsNullOrWhiteSpace(t.PosterUrl))
+            .OrderByDescending(t => t.Kind == TitleKind.Movie)
+            .ThenByDescending(t => (t.RuntimeMinutes ?? 90) >= 60)
+            .ThenByDescending(t => t.KinopoiskRating ?? t.ImdbRating ?? t.LocalRatingAvg)
+            .ThenByDescending(t => t.ViewCount)
+            .DistinctBy(t => t.BackdropUrl)
+            .Take(5)
+            .ToList();
+
+        if (spotlightEntities.Count == 0 && titles.Count > 0)
+            spotlightEntities = titles.Take(1).ToList();
 
         var recentManual = await db.Titles
             .AsNoTracking()
@@ -521,12 +532,33 @@ public sealed class CatalogService(
             .Take(10)
             .ToListAsync(ct);
 
-        var catalogDtos = await MapLocalWithStatusesAsync(titles, currentUserId, ct);
+        var combinedForMap = spotlightEntities
+            .Concat(titles)
+            .DistinctBy(t => t.Id)
+            .ToList();
+
+        var mappedAll = await MapLocalWithStatusesAsync(combinedForMap, currentUserId, ct);
+        var mappedById = mappedAll.Where(x => x.LocalId.HasValue).ToDictionary(x => x.LocalId!.Value);
+
+        var spotlightDtos = spotlightEntities
+            .Select(e => mappedById.GetValueOrDefault(e.Id))
+            .Where(x => x is not null)
+            .Cast<TitleSummaryDto>()
+            .ToList();
+
+        var catalogDtos = titles
+            .Take(18)
+            .Select(e => mappedById.GetValueOrDefault(e.Id))
+            .Where(x => x is not null)
+            .Cast<TitleSummaryDto>()
+            .ToList();
+
         var manualDtos = await MapLocalWithStatusesAsync(recentManual, currentUserId, ct);
 
         return new
         {
-            spotlight = catalogDtos.FirstOrDefault(x => x.LocalId == spotlight?.Id),
+            spotlight = spotlightDtos.FirstOrDefault(),
+            spotlights = spotlightDtos,
             catalog = catalogDtos,
             manualPicks = manualDtos,
             kinoApiConfigured = kinoApi.IsConfigured

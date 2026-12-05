@@ -256,6 +256,8 @@ export interface TonightCandidate {
   matchedGenres?: string[];
   missingGenres?: string[];
   isExactMatch?: boolean;
+  aiPitch?: string | null;
+  usedAi?: boolean;
 }
 
 export interface SelectionParticipant {
@@ -338,4 +340,31 @@ export interface AdminTitleRow {
   hasLocalVideo: boolean;
   seasonsCount: number;
   episodesCount: number;
+}
+
+export interface AiRuntimeSettings {
+  configured: boolean;
+  enabled: boolean;
+  primaryModel: string;
+  fallbackModel: string;
+  baseUrlHost: string | null;
+  updatedAt: string | null;
+}
+
+export interface AiModelOption {
+  id: string;
+  ownedBy: string | null;
+  recommended: boolean;
+}
+
+export interface AdminAiSettingsResponse {
+  settings: AiRuntimeSettings;
+  models: AiModelOption[];
+}
+
+export interface AiTestResult {
+  success: boolean;
+  model: string;
+  latencyMs: number;
+  message: string;
 }

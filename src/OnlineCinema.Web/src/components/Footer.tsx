@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { ArrowUpRight, FilmStrip } from '@phosphor-icons/react';
+import { ArrowUpRight } from '@phosphor-icons/react';
 import { useAuth } from '../context/AuthContext';
 
 export function Footer() {
@@ -14,9 +14,12 @@ export function Footer() {
           <div className="space-y-3">
             <Link to="/" className="inline-flex items-center gap-2 text-[var(--ink-primary)]">
               <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[var(--accent)] text-white">
-                <FilmStrip size={15} weight="bold" />
+                <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
+                  <path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2" />
+                  <polygon points="10,8.5 16,12 10,15.5" fill="currentColor" stroke="none" />
+                </svg>
               </span>
-              <span className="font-editorial text-lg font-semibold tracking-tight">Кинотека</span>
+              <span className="font-editorial text-lg font-semibold tracking-tight">Ракурс</span>
             </Link>
             <p className="text-[var(--ink-secondary)] leading-relaxed max-w-xs">
               Авторский онлайн-кинотеатр с гибридным каталогом фильмов, сериалов и аниме. ASP.NET Core 10, React 19 и PostgreSQL 17.
@@ -31,7 +34,7 @@ export function Footer() {
               <li><Link to="/catalog" className="hover:text-[var(--ink-primary)]">Каталог кино и сериалов</Link></li>
               <li><Link to="/collections" className="hover:text-[var(--ink-primary)]">Подборки и календарь</Link></li>
               <li><Link to="/tonight" className="hover:text-[var(--ink-primary)]">Кино на вечер</Link></li>
-              <li><Link to="/news" className="hover:text-[var(--ink-primary)]">Журнал Кинотеки</Link></li>
+              <li><Link to="/news" className="hover:text-[var(--ink-primary)]">Журнал Ракурса</Link></li>
             </ul>
           </div>
 
@@ -115,8 +118,8 @@ export function Footer() {
         </div>
 
         <div className="border-t border-[var(--border-subtle)] pt-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-[11px] text-[var(--ink-muted)]">
-          <span>Кинотека · Все маршруты и API доступны для дипломного обзора и тестирования</span>
-          <span className="tabular-nums">v3.9 · .NET 10 / PostgreSQL 17 / React 19</span>
+          <span>Ракурс · Все маршруты и API доступны для обзора и тестирования</span>
+          <span className="tabular-nums">v4.0 · .NET 10 / PostgreSQL 17 / React 19</span>
         </div>
       </div>
     </footer>

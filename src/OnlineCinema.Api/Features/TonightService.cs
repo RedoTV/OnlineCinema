@@ -20,7 +20,9 @@ public sealed record TonightRequest(
     decimal? MinRating,
     bool ExcludeWatched,
     List<TonightParticipant> Participants,
-    string? GenreMatchMode = "all");
+    string? GenreMatchMode = "all",
+    string? Prompt = null,
+    bool UseAi = true);
 
 public sealed record CreateRoomRequest(
     string Name,
@@ -42,9 +44,11 @@ public sealed record TonightCandidateDto(
     List<string> Reasons,
     List<string>? MatchedGenres = null,
     List<string>? MissingGenres = null,
-    bool IsExactMatch = true);
+    bool IsExactMatch = true,
+    string? AiPitch = null,
+    bool UsedAi = false);
 
-public sealed class TonightService(CinemaDbContext db)
+public sealed class TonightService(CinemaDbContext db, IAiCuratorClient? aiCurator = null)
 {
     private static readonly Dictionary<string, string[]> MoodGenreMap = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -389,12 +393,56 @@ public sealed class TonightService(CinemaDbContext db)
             pool = evaluated;
         }
 
-        return pool
+        var ranked = pool
             .OrderByDescending(x => x.AllRequestedPresent)
             .ThenByDescending(x => x.Dto.IsExactMatch)
             .ThenByDescending(x => x.Cosine)
             .ThenByDescending(x => x.Rating)
             .ThenByDescending(x => x.Views)
+            .Take(24)
+            .ToList();
+
+        var hasSignals = !string.IsNullOrWhiteSpace(request.Prompt)
+            || allRequestedGenres.Count > 0
+            || !string.IsNullOrWhiteSpace(request.Mood);
+
+        if (request.UseAi && aiCurator is { IsConfigured: true } && hasSignals && ranked.Count > 0)
+        {
+            var prelist = ranked.Select(x => x.Dto).ToList();
+            var aiPicks = await aiCurator.CurateAsync(request.Prompt, request, prelist, ct);
+            if (aiPicks.Count > 0)
+            {
+                var pickById = aiPicks.ToDictionary(p => p.TitleId);
+                return ranked
+                    .Select(x =>
+                    {
+                        var localId = x.Dto.Title.LocalId ?? 0;
+                        if (pickById.TryGetValue(localId, out var ai))
+                        {
+                            var adjustedScore = Math.Clamp(x.Dto.MatchScore + ai.ScoreAdjustment, 1, 100);
+                            var nextDto = x.Dto with
+                            {
+                                MatchScore = adjustedScore,
+                                AiPitch = ai.Pitch,
+                                UsedAi = true
+                            };
+                            return (Dto: nextDto, x.AllRequestedPresent, AiBoost: 100 + ai.ScoreAdjustment, x.Cosine, x.Rating, x.Views);
+                        }
+                        return (x.Dto, x.AllRequestedPresent, AiBoost: 0, x.Cosine, x.Rating, x.Views);
+                    })
+                    .OrderByDescending(x => x.AllRequestedPresent)
+                    .ThenByDescending(x => x.Dto.IsExactMatch)
+                    .ThenByDescending(x => x.AiBoost)
+                    .ThenByDescending(x => x.Cosine)
+                    .ThenByDescending(x => x.Rating)
+                    .ThenByDescending(x => x.Views)
+                    .Take(12)
+                    .Select(x => x.Dto)
+                    .ToList();
+            }
+        }
+
+        return ranked
             .Take(12)
             .Select(x => x.Dto)
             .ToList();

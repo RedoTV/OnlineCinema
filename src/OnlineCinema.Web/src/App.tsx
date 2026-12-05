@@ -1,6 +1,6 @@
-import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MotionConfig } from 'motion/react';
+import { MotionConfig, motion } from 'motion/react';
 import { Toaster } from 'sonner';
 import { AuthProvider } from './context/AuthProvider';
 import { Navbar } from './components/Navbar';
@@ -30,6 +30,37 @@ const queryClient = new QueryClient({
   },
 });
 
+function AnimatedRouteShell() {
+  const location = useLocation();
+  return (
+    <motion.div
+      key={location.pathname}
+      initial={{ opacity: 0, y: 6 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.18, ease: [0.23, 1, 0.32, 1] }}
+    >
+      <Routes location={location}>
+        <Route path="/" element={<HomePage />} />
+        <Route path="/catalog" element={<CatalogPage />} />
+        <Route path="/collections" element={<CollectionsPage />} />
+        <Route path="/title/:id" element={<TitleDetailPage />} />
+        <Route path="/person/:id" element={<PersonPage />} />
+        <Route path="/tonight" element={<TonightPage />} />
+        <Route path="/tonight/room/:code" element={<TonightRoomPage />} />
+        <Route path="/library" element={<LibraryPage />} />
+        <Route path="/profile" element={<ProfilePage />} />
+        <Route path="/news" element={<NewsPage />} />
+        <Route path="/news/:slug" element={<ArticlePage />} />
+        <Route path="/analytics" element={<AnalyticsPage />} />
+        <Route path="/admin" element={<AdminPage />} />
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/register" element={<RegisterPage />} />
+        <Route path="/setup" element={<SetupPage />} />
+      </Routes>
+    </motion.div>
+  );
+}
+
 export function App() {
   return (
     <QueryClientProvider client={queryClient}>
@@ -39,24 +70,7 @@ export function App() {
             <div className="flex min-h-screen flex-col bg-[var(--bg-canvas)] text-[var(--ink-primary)]">
               <Navbar />
               <main className="flex-1">
-                <Routes>
-                  <Route path="/" element={<HomePage />} />
-                  <Route path="/catalog" element={<CatalogPage />} />
-                  <Route path="/collections" element={<CollectionsPage />} />
-                  <Route path="/title/:id" element={<TitleDetailPage />} />
-                  <Route path="/person/:id" element={<PersonPage />} />
-                  <Route path="/tonight" element={<TonightPage />} />
-                  <Route path="/tonight/room/:code" element={<TonightRoomPage />} />
-                  <Route path="/library" element={<LibraryPage />} />
-                  <Route path="/profile" element={<ProfilePage />} />
-                  <Route path="/news" element={<NewsPage />} />
-                  <Route path="/news/:slug" element={<ArticlePage />} />
-                  <Route path="/analytics" element={<AnalyticsPage />} />
-                  <Route path="/admin" element={<AdminPage />} />
-                  <Route path="/login" element={<LoginPage />} />
-                  <Route path="/register" element={<RegisterPage />} />
-                  <Route path="/setup" element={<SetupPage />} />
-                </Routes>
+                <AnimatedRouteShell />
               </main>
               <Footer />
             </div>
