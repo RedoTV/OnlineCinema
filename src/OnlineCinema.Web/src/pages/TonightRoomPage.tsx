@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCopyToClipboard } from 'usehooks-ts';
@@ -6,9 +6,9 @@ import { Copy, Sparkle, Trash, Users } from '@phosphor-icons/react';
 import { toast } from 'sonner';
 import { cinemaApi, extractErrorMessage } from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import { useTonightRoomHub } from '../hooks/useTonightRoomHub';
 import { TonightMatchCard } from '../components/TonightMatchCard';
 import { TonightCuratingLoader } from '../components/TonightCuratingLoader';
-import { TonightGameLounge } from '../components/TonightGameLounge';
 
 export function TonightRoomPage() {
   const { code } = useParams();
@@ -20,20 +20,69 @@ export function TonightRoomPage() {
   const [excludedGenres, setExcludedGenres] = useState<string[]>([]);
   const [includeHistory, setIncludeHistory] = useState(Boolean(user));
   const [genreMatchMode, setGenreMatchMode] = useState<'all' | 'any'>('all');
-  const [showRoomGames, setShowRoomGames] = useState(false);
+  const [prompt, setPrompt] = useState('');
+  const [useAi, setUseAi] = useState(true);
+
+  const isPlayingMiniGameRef = useRef(false);
+  const [resultsReleased, setResultsReleased] = useState(true);
+  const prevStatusRef = useRef<string>('idle');
   const [, copyToClipboard] = useCopyToClipboard();
+
+  const statusQuery = useQuery({
+    queryKey: ['tonight-status'],
+    queryFn: () => cinemaApi.getTonightStatus(),
+  });
 
   const roomQuery = useQuery({
     queryKey: ['tonight-room', code],
     queryFn: () => cinemaApi.getRoom(code!),
     enabled: Boolean(code),
-    refetchInterval: 8000,
+    refetchInterval: (q) => (q.state.data?.selectionState?.status === 'selecting' ? 3000 : 10_000),
   });
 
   const filtersQuery = useQuery({
     queryKey: ['catalog-filters'],
     queryFn: () => cinemaApi.getFilters(),
   });
+
+  const effectiveName = displayName.trim() || user?.displayName || 'Гость';
+  const hub = useTonightRoomHub(code, effectiveName);
+
+  const baseRoom = roomQuery.data;
+  const liveRoom = hub.roomSnapshot && (!baseRoom || hub.roomSnapshot.participants.length >= baseRoom.participants.length)
+    ? hub.roomSnapshot
+    : baseRoom;
+  const room = liveRoom ?? baseRoom;
+
+  const hubSelection = hub.selectionState;
+  const querySelection = baseRoom?.selectionState ?? null;
+  const activeSelection = (() => {
+    if (!hubSelection) return querySelection;
+    if (!querySelection) return hubSelection;
+    const hubTs = Date.parse(hubSelection.startedAt ?? '') || 0;
+    const queryTs = Date.parse(querySelection.startedAt ?? '') || 0;
+    if (hubTs > queryTs) return hubSelection;
+    if (queryTs > hubTs) return querySelection;
+    // Same round timestamp: ready wins over selecting
+    return querySelection.status === 'ready' ? querySelection : hubSelection;
+  })();
+
+  const selectionStatus = activeSelection?.status ?? 'idle';
+
+  useEffect(() => {
+    const prev = prevStatusRef.current;
+    prevStatusRef.current = selectionStatus;
+
+    if (selectionStatus === 'selecting' && prev !== 'selecting') {
+      isPlayingMiniGameRef.current = false;
+      setResultsReleased(false);
+    } else if (selectionStatus === 'ready' && prev !== 'ready') {
+      if (!isPlayingMiniGameRef.current) {
+        setResultsReleased(true);
+      }
+      void queryClient.invalidateQueries({ queryKey: ['tonight-room', code] });
+    }
+  }, [code, queryClient, selectionStatus]);
 
   const joinMutation = useMutation({
     mutationFn: () =>
@@ -51,12 +100,24 @@ export function TonightRoomPage() {
   });
 
   const recommendMutation = useMutation({
-    mutationFn: () => cinemaApi.recommendRoom(code!, genreMatchMode),
+    mutationFn: () =>
+      cinemaApi.recommendRoom(code!, {
+        genreMatchMode,
+        prompt: prompt.trim() || undefined,
+        useAi,
+        initiatedBy: effectiveName,
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['tonight-room', code] });
+    },
     onError: (e) => toast.error(extractErrorMessage(e)),
   });
 
-  const room = roomQuery.data;
   const availableGenres = (filtersQuery.data?.localGenres ?? []).slice(0, 24).map((g) => g.name);
+  const effectiveResults = activeSelection?.results?.length
+    ? activeSelection.results
+    : recommendMutation.data ?? [];
+  const isSelectingNow = selectionStatus === 'selecting' || recommendMutation.isPending;
 
   function cycleGenre(genre: string) {
     if (!preferredGenres.includes(genre) && !excludedGenres.includes(genre)) {
@@ -89,12 +150,24 @@ export function TonightRoomPage() {
     );
   }
 
+  const onlineNames = hub.presence.length > 0
+    ? hub.presence.map((p) => p.playerName)
+    : room.participants.map((p) => p.displayName);
+
   return (
     <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8 pt-8 pb-16 space-y-8">
       <div className="surface-card p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <div className="text-xs font-medium uppercase tracking-wider text-[var(--ink-muted)] tabular-nums">
-            Комната #{room.code}
+          <div className="flex flex-wrap items-center gap-2 text-xs font-medium uppercase tracking-wider text-[var(--ink-muted)] tabular-nums">
+            <span>Комната #{room.code}</span>
+            <span
+              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium normal-case tracking-normal ${
+                hub.connected ? 'bg-emerald-500/10 text-emerald-700' : 'bg-[var(--bg-subtle)] text-[var(--ink-muted)]'
+              }`}
+            >
+              <span className={`h-1.5 w-1.5 rounded-full ${hub.connected ? 'bg-emerald-500' : 'bg-stone-400'}`} />
+              {hub.connected ? `Live · в сети: ${onlineNames.length}` : 'Синхронизация'}
+            </span>
           </div>
           <h1 className="font-editorial text-3xl font-semibold mt-1">{room.name}</h1>
         </div>
@@ -207,7 +280,26 @@ export function TonightRoomPage() {
             )}
           </div>
 
-          <div className="space-y-2.5">
+          <div className="space-y-3">
+            <textarea
+              rows={2}
+              value={prompt}
+              onChange={(e) => setPrompt(e.target.value)}
+              placeholder="Пожелание для AI-куратора (необязательно): лёгкая комедия на компанию…"
+              className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-xs resize-none"
+            />
+
+            {statusQuery.data?.aiConfigured && (
+              <label className="inline-flex items-center gap-2 text-xs text-[var(--ink-secondary)] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={useAi}
+                  onChange={(e) => setUseAi(e.target.checked)}
+                />
+                Усилить подбор нейросетью ({statusQuery.data.aiModel ?? 'AI'})
+              </label>
+            )}
+
             <div className="inline-flex w-full rounded-xl bg-[var(--bg-subtle)] p-1 border border-[var(--border-subtle)] text-[11px]">
               <button
                 type="button"
@@ -231,63 +323,70 @@ export function TonightRoomPage() {
 
             <button
               type="button"
-              disabled={recommendMutation.isPending}
+              disabled={isSelectingNow}
               onClick={() => recommendMutation.mutate()}
-              className="btn-press w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-5 py-2.5 text-sm font-medium text-white cursor-pointer"
+              className="btn-press w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-5 py-2.5 text-sm font-medium text-white disabled:opacity-60 cursor-pointer"
             >
               <Sparkle size={16} weight="fill" />
-              {recommendMutation.isPending ? 'Подбираем…' : 'Подобрать для всей компании'}
+              {isSelectingNow ? 'Подбираем для компании…' : 'Подобрать для всей компании'}
             </button>
           </div>
         </div>
       </div>
 
-      {recommendMutation.isPending ? (
-        <TonightCuratingLoader useAi={false} players={room.participants.map((p) => p.displayName)} />
+      {isSelectingNow || (selectionStatus === 'ready' && !resultsReleased) ? (
+        <TonightCuratingLoader
+          useAi={Boolean(statusQuery.data?.aiConfigured && useAi)}
+          modelName={statusQuery.data?.aiModel}
+          promptPreview={activeSelection?.prompt ?? (prompt.trim() || undefined)}
+          startedBy={activeSelection?.startedBy ?? effectiveName}
+          roomCode={room.code}
+          gameSeed={activeSelection?.gameSeed || 202612}
+          playerName={effectiveName}
+          playerColor={hub.playerColor}
+          rivals={hub.rivals}
+          presence={hub.presence}
+          onSendFlappyState={hub.sendFlappyState}
+          onFlappyFinish={hub.notifyFlappyFinished}
+          isReady={!isSelectingNow && selectionStatus === 'ready'}
+          readyCount={effectiveResults.length}
+          onViewResults={() => setResultsReleased(true)}
+          onPlayingChange={(playing) => {
+            isPlayingMiniGameRef.current = playing;
+          }}
+        />
       ) : (
-        recommendMutation.data && (
+        effectiveResults.length > 0 && (
           <section className="space-y-4">
-            <h2 className="font-editorial text-2xl font-semibold">Общий выбор комнаты</h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h2 className="font-editorial text-2xl font-semibold">Общий выбор комнаты</h2>
+                {activeSelection?.startedBy && (
+                  <span className="rounded-full bg-[var(--bg-subtle)] px-2.5 py-0.5 text-[11px] text-[var(--ink-secondary)]">
+                    Запустил: {activeSelection.startedBy}
+                  </span>
+                )}
+              </div>
+              <span className="text-xs text-[var(--ink-muted)] tabular-nums">
+                Вариантов: {effectiveResults.length}
+              </span>
+            </div>
+
             {genreMatchMode === 'all' &&
-              recommendMutation.data.length > 0 &&
-              recommendMutation.data.every((r) => r.isExactMatch === false) && (
+              effectiveResults.every((r) => r.isExactMatch === false) && (
                 <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--accent-soft)] px-4 py-3 text-xs text-[var(--ink-primary)]">
                   Строгого пересечения интересов всех участников не нашлось — показаны наиболее близкие компромиссные варианты.
                 </div>
               )}
+
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              {recommendMutation.data.map((pick) => (
+              {effectiveResults.map((pick) => (
                 <TonightMatchCard key={pick.title.localId ?? pick.title.titleRu} pick={pick} />
               ))}
             </div>
           </section>
         )
       )}
-
-      <section className="surface-card p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="font-editorial text-xl font-semibold">Кино-игры для комнаты</h2>
-            <p className="text-xs text-[var(--ink-secondary)]">
-              Кооперативная дуэль и поимка кадра с именами участников этой комнаты.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => setShowRoomGames((prev) => !prev)}
-            className="btn-press rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs font-medium hover:bg-[var(--bg-subtle)] cursor-pointer"
-          >
-            {showRoomGames ? 'Свернуть игры' : 'Играть компанией'}
-          </button>
-        </div>
-        {showRoomGames && (
-          <TonightGameLounge
-            players={room.participants.map((p) => p.displayName)}
-            compact
-            allowQuickCoopToggle
-          />
-        )}
-      </section>
     </div>
   );
 }

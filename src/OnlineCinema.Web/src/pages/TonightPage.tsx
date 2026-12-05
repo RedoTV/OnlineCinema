@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'motion/react';
@@ -7,8 +7,8 @@ import { toast } from 'sonner';
 import { cinemaApi, extractErrorMessage } from '../api/client';
 import { TonightMatchCard } from '../components/TonightMatchCard';
 import { TonightCuratingLoader } from '../components/TonightCuratingLoader';
-import { TonightGameLounge } from '../components/TonightGameLounge';
 import { SegmentedTabs } from '../components/ui/SegmentedTabs';
+import { useAuth } from '../context/AuthContext';
 import type { TonightParticipant } from '../types/cinema';
 
 const MOODS = [
@@ -22,7 +22,10 @@ const MOODS = [
 
 export function TonightPage() {
   const navigate = useNavigate();
-  const [tab, setTab] = useState<'solo' | 'room' | 'games'>('solo');
+  const { user } = useAuth();
+  const [tab, setTab] = useState<'solo' | 'room'>('solo');
+  const [resultsReleased, setResultsReleased] = useState(true);
+  const isPlayingMiniGameRef = useRef(false);
 
   const [mood, setMood] = useState('');
   const [kind, setKind] = useState('');
@@ -63,6 +66,19 @@ export function TonightPage() {
         prompt: freePrompt.trim() || undefined,
         useAi,
       }),
+    onMutate: () => {
+      isPlayingMiniGameRef.current = false;
+      setResultsReleased(false);
+    },
+    onSuccess: () => {
+      if (!isPlayingMiniGameRef.current) {
+        setResultsReleased(true);
+      }
+    },
+    onError: (e) => {
+      setResultsReleased(true);
+      toast.error(extractErrorMessage(e));
+    },
   });
 
   const createRoomMutation = useMutation({
@@ -139,22 +155,11 @@ export function TonightPage() {
           options={[
             { id: 'solo', label: 'Быстрый подбор' },
             { id: 'room', label: 'Совместная комната' },
-            { id: 'games', label: 'Кино-игры' },
           ]}
         />
       </div>
 
-      {tab === 'games' ? (
-        <div className="space-y-4">
-          <p className="text-xs text-[var(--ink-secondary)]">
-            Играйте в любой момент в соло-режиме или добавьте второго игрока для кооператива и кино-дуэли.
-          </p>
-          <TonightGameLounge
-            players={participants.map((p) => p.name)}
-            allowQuickCoopToggle
-          />
-        </div>
-      ) : tab === 'room' ? (
+      {tab === 'room' ? (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           <div className="surface-card p-6 space-y-4">
             <h2 className="font-editorial text-2xl font-semibold">Создать комнату</h2>
@@ -488,13 +493,19 @@ export function TonightPage() {
           </div>
 
           <AnimatePresence mode="wait">
-            {mutation.isPending ? (
+            {mutation.isPending || (mutation.data && !resultsReleased) ? (
               <TonightCuratingLoader
                 key="curating-loader"
                 useAi={useAi && Boolean(statusQuery.data?.aiConfigured)}
                 modelName={statusQuery.data?.aiModel}
                 promptPreview={freePrompt.trim() || undefined}
-                players={participants.map((p) => p.name)}
+                playerName={user?.displayName ?? participants[0]?.name}
+                isReady={Boolean(!mutation.isPending && mutation.data)}
+                readyCount={mutation.data?.length ?? 0}
+                onViewResults={() => setResultsReleased(true)}
+                onPlayingChange={(playing) => {
+                  isPlayingMiniGameRef.current = playing;
+                }}
               />
             ) : (
               mutation.data && (

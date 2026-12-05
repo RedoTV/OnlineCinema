@@ -269,6 +269,16 @@ export interface SelectionParticipant {
   includeWatchHistory: boolean;
 }
 
+export interface RoomSelectionState {
+  status: 'idle' | 'selecting' | 'ready';
+  startedBy: string | null;
+  startedAt: string | null;
+  genreMatchMode: string | null;
+  prompt: string | null;
+  gameSeed: number;
+  results: TonightCandidate[];
+}
+
 export interface SelectionRoom {
   id: number;
   code: string;
@@ -280,6 +290,7 @@ export interface SelectionRoom {
   excludeWatched: boolean;
   createdAt: string;
   participants: SelectionParticipant[];
+  selectionState?: RoomSelectionState | null;
 }
 
 export interface OnlineChoice {
@@ -367,4 +378,31 @@ export interface AiTestResult {
   model: string;
   latencyMs: number;
   message: string;
+}
+
+export interface LeaderboardEntry {
+  rank: number;
+  userId: number | null;
+  playerName: string;
+  bestScore: number;
+  gamesPlayed: number;
+  totalCoins: number;
+  mode: string;
+  achievedAt: string;
+}
+
+export interface GameLeaderboardResponse {
+  gameKey: string;
+  entries: LeaderboardEntry[];
+  currentUserEntry: LeaderboardEntry | null;
+  totalPlayers: number;
+  totalRuns: number;
+}
+
+export interface GameScoreResult {
+  id: number;
+  score: number;
+  personalBest: number;
+  isNewRecord: boolean;
+  rank: number | null;
 }

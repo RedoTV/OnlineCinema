@@ -12,6 +12,7 @@ import { TitleDetailPage } from './pages/TitleDetailPage';
 import { PersonPage } from './pages/PersonPage';
 import { TonightPage } from './pages/TonightPage';
 import { TonightRoomPage } from './pages/TonightRoomPage';
+import { LeaderboardPage } from './pages/LeaderboardPage';
 import { LibraryPage } from './pages/LibraryPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { NewsPage } from './pages/NewsPage';
@@ -47,6 +48,7 @@ function AnimatedRouteShell() {
         <Route path="/person/:id" element={<PersonPage />} />
         <Route path="/tonight" element={<TonightPage />} />
         <Route path="/tonight/room/:code" element={<TonightRoomPage />} />
+        <Route path="/leaderboard" element={<LeaderboardPage />} />
         <Route path="/library" element={<LibraryPage />} />
         <Route path="/profile" element={<ProfilePage />} />
         <Route path="/news" element={<NewsPage />} />

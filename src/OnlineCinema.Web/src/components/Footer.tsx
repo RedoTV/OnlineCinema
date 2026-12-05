@@ -34,6 +34,7 @@ export function Footer() {
               <li><Link to="/catalog" className="hover:text-[var(--ink-primary)]">Каталог кино и сериалов</Link></li>
               <li><Link to="/collections" className="hover:text-[var(--ink-primary)]">Подборки и календарь</Link></li>
               <li><Link to="/tonight" className="hover:text-[var(--ink-primary)]">Кино на вечер</Link></li>
+              <li><Link to="/leaderboard" className="hover:text-[var(--ink-primary)]">Таблица лидеров</Link></li>
               <li><Link to="/news" className="hover:text-[var(--ink-primary)]">Журнал Ракурса</Link></li>
             </ul>
           </div>

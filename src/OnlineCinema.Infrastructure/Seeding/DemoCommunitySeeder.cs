@@ -107,6 +107,7 @@ public static partial class DemoCommunitySeeder
         await EnsureOrganicViewsAsync(db, titles, demoUsers, rng, now, logger, ct);
         await EnsureDemoCommentsAsync(db, titles, demoUsers, rng, now, logger, ct);
         await EnsureRatingsLibraryAndProgressAsync(db, titles, demoUsers, rng, now, logger, ct);
+        await EnsureDemoGameScoresAsync(db, demoUsers, rng, now, logger, ct);
     }
 
     private static async Task<List<User>> EnsureDemoUsersAsync(
@@ -442,5 +443,76 @@ public static partial class DemoCommunitySeeder
                 await db.SaveChangesAsync(ct);
             }
         }
+    }
+
+    private static async Task EnsureDemoGameScoresAsync(
+        CinemaDbContext db,
+        List<User> demoUsers,
+        Random rng,
+        DateTimeOffset now,
+        ILogger logger,
+        CancellationToken ct)
+    {
+        if (demoUsers.Count == 0 || await db.GameScores.AnyAsync(ct))
+            return;
+
+        var flappySeeds = new (int UserIdx, string Mode, int Score, int Coins)[]
+        {
+            (0, "coop", 42, 8),
+            (1, "solo", 37, 6),
+            (3, "coop", 33, 5),
+            (6, "solo", 29, 4),
+            (2, "coop", 26, 4),
+            (8, "solo", 22, 3),
+            (5, "coop", 19, 3),
+            (10, "solo", 16, 2),
+            (4, "solo", 12, 1),
+            (11, "coop", 9, 1)
+        };
+
+        var blitzSeeds = new (int UserIdx, string Mode, int Score)[]
+        {
+            (0, "coop", 580),
+            (2, "solo", 510),
+            (4, "coop", 460),
+            (7, "solo", 420),
+            (9, "solo", 360),
+            (12, "coop", 310)
+        };
+
+        var rows = new List<GameScore>();
+        foreach (var (userIdx, mode, score, coins) in flappySeeds)
+        {
+            var u = demoUsers[userIdx % demoUsers.Count];
+            rows.Add(new GameScore
+            {
+                GameKey = "flappy",
+                Mode = mode,
+                UserId = u.Id,
+                PlayerName = u.DisplayName,
+                Score = score,
+                CoinsCollected = coins,
+                PlayedAt = now.AddHours(-rng.Next(2, 120))
+            });
+        }
+
+        foreach (var (userIdx, mode, score) in blitzSeeds)
+        {
+            var u = demoUsers[userIdx % demoUsers.Count];
+            rows.Add(new GameScore
+            {
+                GameKey = "blitz",
+                Mode = mode,
+                UserId = u.Id,
+                PlayerName = u.DisplayName,
+                Score = score,
+                CoinsCollected = 0,
+                PlayedAt = now.AddHours(-rng.Next(4, 150))
+            });
+        }
+
+        db.GameScores.AddRange(rows);
+        await db.SaveChangesAsync(ct);
+        logger.LogInformation("Demo game leaderboard seeded ({Count} records).", rows.Count);
     }
 }

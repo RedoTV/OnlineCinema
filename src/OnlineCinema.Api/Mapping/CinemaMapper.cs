@@ -1,3 +1,4 @@
+using OnlineCinema.Api.Features.Tonight;
 using OnlineCinema.Infrastructure.KinoApi;
 using Riok.Mapperly.Abstractions;
 
@@ -14,6 +15,7 @@ public static partial class CinemaMapper
     public static partial SelectionParticipantDto ToSelectionParticipant(SelectionRoomParticipant participant);
 
     [MapProperty(nameof(SelectionRoom.Participants), nameof(SelectionRoomDto.Participants), Use = nameof(OrderParticipants))]
+    [MapPropertyFromSource(nameof(SelectionRoomDto.SelectionState), Use = nameof(MapSelectionState))]
     public static partial SelectionRoomDto ToSelectionRoom(SelectionRoom room);
 
     [MapProperty(nameof(Episode.StillUrl), nameof(EpisodeDto.StillUrl), Use = nameof(ToDisplayUrl))]
@@ -108,6 +110,9 @@ public static partial class CinemaMapper
 
     private static List<SelectionParticipantDto> OrderParticipants(ICollection<SelectionRoomParticipant> participants) =>
         participants.OrderBy(p => p.JoinedAt).ThenBy(p => p.Id).Select(ToSelectionParticipant).ToList();
+
+    private static RoomSelectionStateDto MapSelectionState(SelectionRoom room) =>
+        TonightRoomCoordinator.BuildSelectionState(room);
 
     private static List<TitleSummaryDto> MapLinkedTitles(ICollection<ArticleTitle> linkedTitles) =>
         linkedTitles.Select(lt => ToSummary(lt.Title)).ToList();

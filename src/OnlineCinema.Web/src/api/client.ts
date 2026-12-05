@@ -13,6 +13,8 @@ import type {
   CommentItem,
   ContinueWatchingItem,
   EpisodeItem,
+  GameLeaderboardResponse,
+  GameScoreResult,
   LibraryStats,
   LibraryStatus,
   LiveSearchResponse,
@@ -253,8 +255,35 @@ export const cinemaApi = {
     api.post<SelectionRoom>(`/tonight/rooms/${code}/participants`, payload).then((r) => r.data),
   removeRoomParticipant: (code: string, participantId: number) =>
     api.delete<SelectionRoom>(`/tonight/rooms/${code}/participants/${participantId}`).then((r) => r.data),
-  recommendRoom: (code: string, genreMatchMode: 'all' | 'any' = 'all') =>
-    api.post<TonightCandidate[]>(`/tonight/rooms/${code}/recommend`, null, { params: { genreMatchMode } }).then((r) => r.data),
+  recommendRoom: (
+    code: string,
+    options?: {
+      genreMatchMode?: 'all' | 'any';
+      prompt?: string;
+      useAi?: boolean;
+      initiatedBy?: string;
+    },
+  ) =>
+    api
+      .post<TonightCandidate[]>(`/tonight/rooms/${code}/recommend`, {
+        genreMatchMode: options?.genreMatchMode ?? 'all',
+        prompt: options?.prompt?.trim() || undefined,
+        useAi: options?.useAi ?? true,
+        initiatedBy: options?.initiatedBy?.trim() || undefined,
+      })
+      .then((r) => r.data),
+
+  // Mini-games & Leaderboard
+  getGameLeaderboard: (params?: { game?: string; mode?: string; limit?: number; playerName?: string }) =>
+    api.get<GameLeaderboardResponse>('/games/leaderboard', { params }).then((r) => r.data),
+  submitGameScore: (payload: {
+    gameKey: 'flappy' | 'blitz';
+    mode: 'solo' | 'coop';
+    playerName?: string;
+    score: number;
+    coinsCollected?: number;
+    roomCode?: string;
+  }) => api.post<GameScoreResult>('/games/scores', payload).then((r) => r.data),
 
   // Articles / Journal
   getArticles: (params?: { category?: string; q?: string; page?: number; pageSize?: number }) =>

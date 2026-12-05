@@ -11,6 +11,13 @@ import {
   normalizePlayerNames,
   shuffleQuestions,
 } from '../src/utils/tonightMiniGame';
+import {
+  FLAPPY_PIPE_SPACING,
+  createInitialFlappyState,
+  flapBird,
+  getPipeColumnSpec,
+  stepFlappyState,
+} from '../src/utils/flappyEngine';
 
 describe('API error extraction', () => {
   it('returns fallback for unknown errors', () => {
@@ -70,6 +77,43 @@ describe('tonight curating mini-games', () => {
     expect(getCoopGoal(0)).toEqual({ currentTarget: 300, level: 1, progressPct: 0 });
     expect(getCoopGoal(150)).toEqual({ currentTarget: 300, level: 1, progressPct: 50 });
     expect(getCoopGoal(450)).toEqual({ currentTarget: 600, level: 2, progressPct: 50 });
+  });
+});
+
+describe('Cinema Flappy engine', () => {
+  it('generates identical deterministic columns for equal seeds', () => {
+    const a0 = getPipeColumnSpec(0, 77742);
+    const b0 = getPipeColumnSpec(0, 77742);
+    const a5 = getPipeColumnSpec(5, 77742);
+    const c5 = getPipeColumnSpec(5, 99999);
+
+    expect(a0).toEqual(b0);
+    expect(a5.pickup).toBe('shield');
+    expect(a5.gapY).not.toBe(c5.gapY);
+  });
+
+  it('steps physics on flap, keeps shield protection on one hit, and ends run on unshielded crash', () => {
+    let state = createInitialFlappyState(12345);
+    expect(state.phase).toBe('ready');
+    expect(state.pipes.length).toBe(4);
+    expect(state.pipes[1].x - state.pipes[0].x).toBe(FLAPPY_PIPE_SPACING);
+
+    state = flapBird(state);
+    expect(state.phase).toBe('playing');
+    expect(state.velocityY).toBeLessThan(0);
+
+    const moved = stepFlappyState(state, 0.016, 1000);
+    expect(moved.distanceX).toBeGreaterThan(0);
+
+    // Shield absorbs floor collision once and grants temporary invulnerability
+    const shieldedFloorHit = stepFlappyState({ ...moved, hasShield: true, birdY: 290 }, 0.016, 2000);
+    expect(shieldedFloorHit.phase).toBe('playing');
+    expect(shieldedFloorHit.hasShield).toBe(false);
+    expect(shieldedFloorHit.invulnerableUntilMs).toBeGreaterThan(2000);
+
+    // Unshielded floor hit terminates the run
+    const fatalHit = stepFlappyState({ ...moved, hasShield: false, birdY: 290, invulnerableUntilMs: 0 }, 0.016, 4000);
+    expect(fatalHit.phase).toBe('dead');
   });
 });
 

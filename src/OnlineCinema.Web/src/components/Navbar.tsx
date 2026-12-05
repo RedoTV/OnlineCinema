@@ -10,6 +10,7 @@ const NAV_LINKS = [
   { to: '/catalog', label: 'Каталог' },
   { to: '/collections', label: 'Подборки' },
   { to: '/tonight', label: 'Кино на вечер' },
+  { to: '/leaderboard', label: 'Лидеры' },
   { to: '/news', label: 'Журнал' },
 ];
 

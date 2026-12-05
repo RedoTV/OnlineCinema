@@ -119,9 +119,17 @@ public sealed partial class TonightService(
     }
 
     public Task<List<TonightCandidateDto>> RecommendForRoomAsync(string code, CancellationToken ct) =>
-        RecommendForRoomAsync(code, null, ct);
+        RecommendForRoomAsync(code, null, null, true, ct);
 
-    public async Task<List<TonightCandidateDto>> RecommendForRoomAsync(string code, string? genreMatchMode, CancellationToken ct)
+    public Task<List<TonightCandidateDto>> RecommendForRoomAsync(string code, string? genreMatchMode, CancellationToken ct) =>
+        RecommendForRoomAsync(code, genreMatchMode, null, true, ct);
+
+    public async Task<List<TonightCandidateDto>> RecommendForRoomAsync(
+        string code,
+        string? genreMatchMode,
+        string? prompt,
+        bool useAi,
+        CancellationToken ct)
     {
         var room = await db.SelectionRooms
             .AsNoTracking()
@@ -148,7 +156,9 @@ public sealed partial class TonightService(
             room.MinRating,
             room.ExcludeWatched,
             participants,
-            string.IsNullOrWhiteSpace(genreMatchMode) ? "all" : genreMatchMode.Trim().ToLowerInvariant());
+            string.IsNullOrWhiteSpace(genreMatchMode) ? "all" : genreMatchMode.Trim().ToLowerInvariant(),
+            string.IsNullOrWhiteSpace(prompt) ? null : prompt.Trim(),
+            useAi);
 
         return await ComputeRecommendationsAsync(req, historyUserIds, ct);
     }

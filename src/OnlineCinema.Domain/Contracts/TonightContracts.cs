@@ -8,6 +8,21 @@ public sealed record SelectionParticipantDto(
     List<string> ExcludedGenres,
     bool IncludeWatchHistory);
 
+public sealed record RoomRecommendRequest(
+    string? GenreMatchMode = "all",
+    string? Prompt = null,
+    bool UseAi = true,
+    string? InitiatedBy = null);
+
+public sealed record RoomSelectionStateDto(
+    string Status,
+    string? StartedBy,
+    DateTimeOffset? StartedAt,
+    string? GenreMatchMode,
+    string? Prompt,
+    int GameSeed,
+    List<TonightCandidateDto> Results);
+
 public sealed record SelectionRoomDto(
     int Id,
     string Code,
@@ -18,7 +33,8 @@ public sealed record SelectionRoomDto(
     decimal? MinRating,
     bool ExcludeWatched,
     DateTimeOffset CreatedAt,
-    List<SelectionParticipantDto> Participants);
+    List<SelectionParticipantDto> Participants,
+    RoomSelectionStateDto? SelectionState = null);
 
 public sealed record TonightParticipant(
     string Name,

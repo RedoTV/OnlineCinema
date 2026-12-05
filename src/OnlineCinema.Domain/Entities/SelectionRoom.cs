@@ -16,5 +16,13 @@ public sealed class SelectionRoom
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset ExpiresAt { get; set; } = DateTimeOffset.UtcNow.AddDays(3);
 
+    public string SelectionStatus { get; set; } = "idle";
+    public string? SelectionStartedBy { get; set; }
+    public DateTimeOffset? SelectionStartedAt { get; set; }
+    public string? SelectionGenreMatchMode { get; set; }
+    public string? SelectionPrompt { get; set; }
+    public string? SelectionResultsJson { get; set; }
+    public int GameSeed { get; set; }
+
     public ICollection<SelectionRoomParticipant> Participants { get; set; } = [];
 }

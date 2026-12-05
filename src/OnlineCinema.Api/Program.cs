@@ -10,8 +10,10 @@ using OnlineCinema.Api.Features.Admin;
 using OnlineCinema.Api.Features.Analytics;
 using OnlineCinema.Api.Features.Articles;
 using OnlineCinema.Api.Features.Catalog;
+using OnlineCinema.Api.Features.Games;
 using OnlineCinema.Api.Features.Library;
 using OnlineCinema.Api.Features.Tonight;
+using OnlineCinema.Api.Hubs;
 using OnlineCinema.Api.Web;
 using OnlineCinema.Infrastructure.KinoApi;
 using OnlineCinema.Infrastructure.Media;
@@ -123,7 +125,8 @@ builder.Services.AddCors(options =>
     {
         policy.WithOrigins(frontendUrl, "http://localhost:5173", "http://127.0.0.1:3000")
             .AllowAnyHeader()
-            .AllowAnyMethod();
+            .AllowAnyMethod()
+            .AllowCredentials();
     });
 });
 
@@ -140,11 +143,14 @@ builder.Services.AddHttpClient<IAiCuratorClient, AiRecommendationService>();
 builder.Services.AddScoped<OnlinePlaybackGateway>();
 builder.Services.AddScoped<CatalogService>();
 builder.Services.AddScoped<TonightService>();
+builder.Services.AddSingleton<TonightRoomCoordinator>();
 builder.Services.AddScoped<LibraryService>();
 builder.Services.AddScoped<AnalyticsService>();
 builder.Services.AddScoped<ArticleService>();
 builder.Services.AddScoped<AdminService>();
+builder.Services.AddScoped<GameLeaderboardService>();
 
+builder.Services.AddSignalR();
 builder.Services.AddControllers();
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<ApiExceptionHandler>();
@@ -175,6 +181,7 @@ if (enableDocs)
     });
 }
 
+app.MapHub<TonightRoomHub>("/api/hubs/tonight");
 app.MapControllers();
 
 app.Run();
